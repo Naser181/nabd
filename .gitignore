@@ -1,0 +1,17 @@
+# Never commit: real client data, secrets, trained models, local environment
+instance/
+*.db
+*.sqlite*
+*.joblib
+*.gguf
+*.csv
+*.xlsx
+secret_key
+jev_key
+awn.json
+demo_users.txt
+.env
+.venv/
+__pycache__/
+*.pyc
+.claude/

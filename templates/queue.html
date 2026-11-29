@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>{% if show == 'call' %}Today's alerts{% elif show == 'watch' %}Watch list{% elif show == 'escalated' %}Escalated to team lead{% elif show == 'new' %}New lenders the AI expects to struggle{% else %}All watched customers{% endif %}</h1>
+  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}{% if show == 'new' %}Clients who started financing in the last 12 months, ranked by the AI's chance they reach 30+ days late once their financing has run 1–4 years. Welcome them early: a call, a salary-day due date, a watch from the first instalment.{% else %}Every customer here is still up to date. The AI prediction is the deployed model's chance of slipping behind; its reasons are the inputs pushing that client's risk up most. Sorted by risk, days to the next payment, newly flagged, then balance.{% endif %} Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
+</div>
+<div class="tiles">
+  {% for t, n in counts.items() %}<div class="tile t-{{ t|lower }}" tabindex="0" data-tip="{{ {"High": "Strong chance of missing a payment within 60 days: call before the due date.", "Medium": "Real chance of missing a payment: remind first, then call if it still looks at risk.", "Watch": "Early signs only: no contact yet, re-scored daily.", "Low": "No meaningful change in their payment pattern."}[t] }}"><b>{{ n }}</b><span>{{ t }}</span></div>{% endfor %}
+</div>
+<nav class="tabs" aria-label="Filter">
+  <a href="?tiers=call" class="{{ 'on' if show == 'call' }}">High + Medium</a>
+  <a href="?tiers=watch" class="{{ 'on' if show == 'watch' }}">Watch</a>
+  <a href="?tiers=escalated" class="{{ 'on' if show == 'escalated' }}">Escalated</a>
+  {% if new_n %}<a href="?tiers=new" class="{{ 'on' if show == 'new' }}" data-tip="New clients (last 12 months) the new-lender AI model rates High or Medium for reaching 30+ days late once seasoned">New lenders · {{ new_n }}</a>{% endif %}
+  <a href="?tiers=all" class="{{ 'on' if show == 'all' }}">All</a>
+</nav>
+<div class="scroll">
+<table>
+  <thead><tr><th>#</th><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>Risk</th><th>AI prediction</th><th>Why the AI flags them</th><th>What changed (rules)</th><th>Scenario</th><th>Next payment</th><th>Status</th><th>Next step</th>{% if user.role != 'collector' %}<th>Collector</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for r in rows %}
+  {% set p = r.new_p if show == 'new' else r.probability %}
+  <tr class="{{ 'paused' if r.paused }} row-{{ r.tier|lower }}">
+    <td>{{ loop.index }}</td>
+    <td class="nowrap"><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a><div class="small muted">{{ r.CUSTOMER_NAME1 }}</div></td>
+    <td><span class="pill t-{{ r.tier|lower }}">{{ r.tier }}</span>{% if r.overridden %}<div class="small">override</div>{% endif %}
+      {% if r.newly_flagged %}<div class="small new">New</div>{% endif %}
+      {% if r.new_band and show != 'new' %}<div class="small muted" data-tip="Started in the last 12 months; the new-lender model rates them {{ r.new_band }} ({{ '%.0f'|format(r.new_p * 100) }}% chance of 30+ days late once seasoned)">New lender</div>{% endif %}</td>
+    <td class="nowrap ai-cell" data-tip="{% if show == 'new' %}New-lender model: chance of reaching 30+ days late once the financing has run 1–4 years ({{ r.new_band }}){% else %}{{ r.model or 'Model' }}: chance of slipping behind on a payment{% endif %}">
+      {% if p is not none %}<b>{{ '%.0f'|format(p * 100) }}%</b><div class="bar ai-bar"><i class="w-{{ [10, [1, (p * 10)|round|int]|max]|min }}"></i></div>
+      {% if show == 'new' %}<div class="small muted">{{ r.new_band }} as a new lender</div>{% endif %}{% else %}–{% endif %}</td>
+    <td class="small">{% if r.ai_reasons %}<ul class="reasons ai-reasons">{% for a in r.ai_reasons %}<li data-tip="Setting this to the portfolio's typical value lowers the predicted chance by {{ a.pts }} points">{{ a.input }}: <b>{{ a.value }}</b> <span class="muted">+{{ a.pts }} pts</span></li>{% endfor %}</ul>{% else %}<span class="muted">–</span>{% endif %}</td>
+    <td><ul class="reasons">{% for x in r.reasons %}<li>{{ x }}</li>{% else %}<li class="muted">None</li>{% endfor %}</ul></td>
+    <td>{{ SCENARIOS[r.scenario].title if r.scenario else '–' }}</td>
+    <td class="nowrap">{% if r.next_due %}<span class="{{ 'due-urgent' if r.urgent }}">{{ due_in(r.days_left) }}</span>
+      <div class="small muted">{{ r.next_due }} · {{ '{:,.0f}'.format(r.next_amount) }} JOD</div>
+      {% elif r.next_amount %}<span class="due-urgent">Unpaid on REPORT_DATE</span><div class="small muted">{{ '{:,.0f}'.format(r.next_amount) }} JOD overdue, 0 days</div>{% else %}–{% endif %}</td>
+    <td><span class="status s-{{ r.status|lower|replace(' ', '-') }}">{{ r.status }}</span>{% if r.last_contact %}<div class="small muted">{{ r.last_contact }}</div>{% endif %}</td>
+    <td class="small">{% if r.paused %}<b>Paused</b>: contact limit reached or plan agreed recently{% else %}{{ r.action }}{% endif %}</td>
+    {% if user.role != 'collector' %}<td>{{ r.collector }}</td>{% endif %}
+  </tr>
+  {% else %}
+  <tr><td colspan="11" class="muted">No customers in this list.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if total > rows|length %}<p class="small muted">Showing the first {{ rows|length }} of {{ '{:,}'.format(total) }}, highest priority first. Search a CUSTOMER_NO to open anyone else.</p>{% endif %}
+{% endblock %}

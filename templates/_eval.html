@@ -1,0 +1,132 @@
+{# Settings -> Eval Agent (every role; collectors see their own customers only). #}
+<section class="hero">
+  <div class="eyebrow">Eval Agent · second opinion on every output</div>
+  <h1>Is each output right?</h1>
+  <p>The Eval Agent checks three things: every <b>risk decision</b> against the rule scorecard and the evidence, every <b>case brief</b> the language model writes against the facts it was given, and every <b>ML model</b> against months it never saw. {% if jev_on %}Leads and credit risk can also ask Jev (typesafe.ai) for an outside check.{% else %}Jev (typesafe.ai) is not connected{% if user.role == 'risk' %}: connect it in <a href="{{ url_for('settings') }}#jev">Settings</a>{% else %}; credit risk can connect it in Settings{% endif %}.{% endif %}</p>
+  {% include "_pulse.html" %}
+</section>
+
+<nav class="tabs" aria-label="What to check">
+  <a href="{{ url_for('settings', tab='eval', show='flagged') }}" class="{{ 'on' if show == 'flagged' }}">Decisions: needs a look</a>
+  <a href="{{ url_for('settings', tab='eval', show='all') }}" class="{{ 'on' if show == 'all' }}">All decisions</a>
+  <a href="{{ url_for('settings', tab='eval', show='briefs') }}" class="{{ 'on' if show == 'briefs' }}">Case briefs</a>
+  <a href="{{ url_for('settings', tab='eval', show='models') }}" class="{{ 'on' if show == 'models' }}">Model accuracy</a>
+</nav>
+
+{% if show == 'briefs' %}
+{% set h = honest %}
+<section class="card honest">
+  <h2>Honest accuracy of the language model</h2>
+  <p class="small muted">Measured before Nabd's safety nets (the rewrite and the template fallback), on the latest brief for each of {{ h.model_n }} customers the model wrote for. "Accurate" is strict: the check found nothing wrong and nothing missing.</p>
+  <div class="tiles">
+    <div class="tile" tabindex="0" data-tip="Share of the language model's first drafts that pass the Eval Agent's strict check, before any rewrite or replacement."><b>{{ h.first_pct if h.first_pct is not none else '–' }}{{ '%' if h.first_pct is not none }}</b><span>first drafts pass the check ({{ h.first_ok }} of {{ h.model_n }})</span></div>
+    <div class="tile" tabindex="0" data-tip="Share passing after one rewrite guided by the check's findings. Briefs replaced by the template don't count."><b>{{ h.after_pct if h.after_pct is not none else '–' }}{{ '%' if h.after_pct is not none }}</b><span>pass after one guided rewrite ({{ h.after_ok }} of {{ h.model_n }})</span></div>
+    <div class="tile t-medium" tabindex="0" data-tip="Both model drafts failed the check, so staff see Nabd's template brief instead."><b>{{ h.replaced }}</b><span>replaced with the template because the model failed twice</span></div>
+    <div class="tile t-watch" tabindex="0" data-tip="Share of spot-checked briefs that a team lead or credit risk rated fully correct: the real accuracy measure."><b>{{ h.human_pct if h.human_pct is not none else '–' }}{{ '%' if h.human_pct is not none }}</b><span>confirmed correct by people ({{ h.human_yes }} of {{ h.human_n }} spot-checked)</span></div>
+    <div class="tile t-high" tabindex="0" data-tip="Briefs the Eval Agent passed as Accurate that a person rated Partly or Not correct."><b>{{ h.missed }}</b><span>errors the automatic check missed (found by people)</span></div>
+  </div>
+  <p class="small muted">What staff see: {{ h.shown_ok }} of {{ h.shown_n }} briefs pass the check, because failed drafts are rewritten or replaced. That figure shows the safety nets work; it is not the model's accuracy.{% if h.human_n %} People rated {{ h.useful_pct }}% of spot-checked briefs useful for the call.{% endif %}</p>
+</section>
+
+{% if spot %}
+<section class="card spot" id="spot">
+  <h2>Today's spot-check <span class="muted small">{{ spot|length }} random briefs nobody has reviewed</span></h2>
+  <p class="small muted">Read each brief against the customer page, then rate it. This is the only real measure of accuracy, and it shows where the automatic check falls short.</p>
+  {% for b in spot %}
+  <form method="post" action="{{ url_for('brief_review', bid=b.id) }}" class="spot-item">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="spot-head"><a href="{{ url_for('customer', cid=b.CUSTOMER_NO) }}">{{ b.CUSTOMER_NO }}</a>
+      <span class="status v-{{ {'Accurate': 'agree', 'Needs review': 'review', 'Inaccurate': 'disagree'}[b.verdict] }}">Eval Agent: {{ b.verdict }}</span>
+      <span class="muted small">{{ b.generator }}</span></div>
+    <p class="brief-text">{{ b.text }}</p>
+    <fieldset class="choices"><legend>Is everything in it correct?</legend>
+      <label><input type="radio" name="correct" value="yes" required> Yes</label>
+      <label><input type="radio" name="correct" value="partly"> Partly</label>
+      <label><input type="radio" name="correct" value="no"> No</label></fieldset>
+    <fieldset class="choices"><legend>Useful for the call?</legend>
+      <label><input type="radio" name="useful" value="1" required> Yes</label>
+      <label><input type="radio" name="useful" value="0"> No</label></fieldset>
+    <label class="spot-note">What's wrong or missing (optional) <input name="note" maxlength="500"></label>
+    <button class="secondary">Save rating</button>
+  </form>
+  {% endfor %}
+</section>
+{% elif user.role in ('lead', 'risk') and brief_rows %}
+<p class="note" id="spot">Every current brief has been spot-checked. New briefs will appear here.</p>
+{% endif %}
+<section class="card">
+  <h2>Writing briefs</h2>
+  <p class="small muted">Writer: {{ slm_name if slm_on else 'template (language model not installed)' }}, running on this server; no customer data leaves it. The check catches invented numbers, a wrong risk level, topics not in the facts, forbidden wording (such as "default" or "has missed a payment") and missing essentials. It cannot judge every subtle mix-up between true facts, so a person still reads the brief before acting.</p>
+  {% if job.running %}<p class="note" role="status">Writing briefs: {{ job.done }} of {{ job.total }} done. Reload to see progress.</p>
+  {% elif job.error %}<p class="note">The last batch stopped: {{ job.error }}</p>{% endif %}
+  {% if user.role in ('lead', 'risk') %}<form method="post" action="{{ url_for('briefs_run') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button {{ 'disabled' if job.running }}>Write briefs for all High and Medium alerts</button></form>{% endif %}
+</section>
+<div class="scroll card">
+<table>
+  <thead><tr><th>CUSTOMER_NO</th><th>Accuracy</th><th>Brief</th><th>Issues found</th></tr></thead>
+  <tbody>
+  {% for b in brief_rows %}
+  <tr>
+    <td class="nowrap"><a href="{{ url_for('customer', cid=b.CUSTOMER_NO) }}#brief">{{ b.CUSTOMER_NO }}</a><div class="small muted">{{ b.at[:16].replace('T', ' ') }}</div></td>
+    <td class="nowrap"><span class="status v-{{ {'Accurate': 'agree', 'Needs review': 'review', 'Inaccurate': 'disagree'}[b.verdict] }}">{{ b.verdict }}</span><div class="small muted">{{ b.score }}/100</div></td>
+    <td class="small">{{ b.text }}</td>
+    <td class="small">{% for i in b.issues|fromjson %}<div>{{ i }}</div>{% else %}<span class="muted">None</span>{% endfor %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">No briefs yet. {% if user.role in ('lead', 'risk') %}Use the button above, or write one from any customer page.{% else %}Write one from any customer page.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% elif show == 'models' %}
+<section class="card">
+  <h2>How accurate is each model?</h2>
+  <p class="small muted">Each model is tested on the latest months it never saw{% if meta %} ({{ meta.oot_months|join(', ') }}){% endif %}. AUC: 0.5 is a coin toss, 1.0 ranks every case right. Capture: share of real cases found in the riskiest 10% of customers.{% if meta and meta.data_source == 'synthetic' %} Trained on synthetic data: confirm on bank data.{% endif %}</p>
+  <table>
+    <thead><tr><th>Model</th><th>Predicts</th><th class="num">AUC</th><th class="num">Capture top 10%</th><th>Eval Agent</th></tr></thead>
+    <tbody>
+    {% for name, auc, cap, grade, cls in models %}
+    <tr class="{{ 'winner' if loop.first }}">
+      <td>{{ name }}</td>
+      <td class="small muted">{{ 'A missed payment within 60 days' if loop.first else 'This scenario showing within 60 days' }}</td>
+      <td class="num">{{ '%.3f'|format(auc) if auc is not none else '–' }}</td>
+      <td class="num">{{ '%.0f%%'|format(cap * 100) if cap is not none else '–' }}</td>
+      <td><span class="status v-{{ cls }}">{{ grade }}</span></td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">No models trained yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Grades: Strong ≥ 0.80, Good ≥ 0.70, Weak ≥ 0.60, Not useful below. A weak scenario model is shown to staff as a hint only.</p>
+</section>
+
+{% else %}
+<div class="tiles">
+  <div class="tile" tabindex="0" data-tip="Watched customers whose risk decision the Eval Agent checked."><b>{{ total }}</b><span>Customers evaluated{% if user.role == 'collector' %} (yours){% endif %}</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Model, rule scorecard and evidence all point the same way."><b>{{ counts['Agree'] }}</b><span>Agree</span></div>
+  <div class="tile t-medium" tabindex="0" data-tip="Evidence and risk level don't match, e.g. a strong warning sign at a low level. Check before acting."><b>{{ counts['Review'] }}</b><span>Review: evidence and level don't match</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="The ML model and the rule scorecard are two or more risk levels apart."><b>{{ counts['Disagree'] }}</b><span>Disagree: models two or more levels apart</span></div>
+</div>
+<div class="scroll card">
+<table>
+  <thead><tr><th>CUSTOMER_NO</th><th>Verdict</th><th>Deployed model</th><th>Rule scorecard</th><th>Why</th><th>Jev</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr class="row-{{ r.tier|lower }}">
+    <td class="nowrap"><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a></td>
+    <td><span class="status v-{{ r.verdict|lower }}">{{ r.verdict }}</span></td>
+    <td class="nowrap"><span class="pill t-{{ r.tier|lower }}">{{ r.tier }}</span> <span class="small muted">{{ '%.0f'|format(r.p * 100) }}%</span></td>
+    <td class="nowrap"><span class="pill t-{{ r.rule_tier|lower }}">{{ r.rule_tier }}</span> <span class="small muted">{{ '%.0f'|format(r.p_rule * 100) }}%</span></td>
+    <td class="small">{% for level, text in r.findings %}<div>{{ text }}</div>{% else %}<span class="muted">Consistent</span>{% endfor %}</td>
+    <td class="small nowrap">{% if r.jev %}{{ r.jev.error and 'Error' or (r.jev.verdict|replace('_', ' ')) }}
+      {% elif jev_on and user.role in ('lead', 'risk') %}<form method="post" action="{{ url_for('eval_jev', cid=r.CUSTOMER_NO) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Ask Jev</button></form>
+      {% else %}<span class="muted">–</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Nothing needs a look: every decision is consistent.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

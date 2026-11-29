@@ -1,0 +1,7 @@
+<form class="search{{ ' search-top' if compact }}" method="get" action="{{ url_for('search') }}" role="search">
+  <label for="q" class="sr-only">Search by CUSTOMER_NO</label>
+  <span class="search-icon" aria-hidden="true"></span>
+  <input id="q" name="q" type="search" value="{{ q or '' }}" placeholder="{{ 'Search CUSTOMER_NO' if compact else 'Search CUSTOMER_NO, e.g. 999000123' }}" title="Type a CUSTOMER_NO, e.g. 999000123"
+         autocomplete="off" spellcheck="false" maxlength="40" required>
+  <button>Search</button>
+</form>

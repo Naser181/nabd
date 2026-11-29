@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Monitoring{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Monitoring</h1>
+  <p class="muted">Last scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }} · Data months {{ months[0] }} to {{ months[1] }} ({{ months[2] }} months)</p>
+</div>
+<div class="tiles">
+  <div class="tile" tabindex="0" data-tip="All retail customers loaded into Nabd."><b>{{ total }}</b><span>Customers</span></div>
+  <div class="tile" tabindex="0" data-tip="Customers with no overdue payment on any product. Nabd checks every one of them daily."><b>{{ in_scope }}</b><span>Watched by Nabd (nothing overdue)</span></div>
+  <div class="tile" tabindex="0" data-tip="Customers with a payment already overdue. Standard collections handles them, not Nabd."><b>{{ out_scope }}</b><span>Already late: in standard collections</span></div>
+  <div class="tile" tabindex="0" data-tip="Alerts where a collector or team lead changed the risk level, with a written reason. A rising rate means the model needs review."><b>{{ overrides }}</b><span>Tier overrides{% if in_scope %} ({{ '%.1f'|format(overrides / in_scope * 100) }}%){% endif %}</span></div>
+</div>
+<div class="grid">
+  <section class="card">
+    <h2>Tiers</h2>
+    <table><thead><tr><th>Tier</th><th>Customers</th><th>Share</th></tr></thead><tbody>
+    {% for t, n in tiers.items() %}<tr><td><span class="pill t-{{ t|lower }}">{{ t }}</span></td><td class="num">{{ n }}</td><td class="num">{{ '%.1f%%'|format(n / in_scope * 100 if in_scope else 0) }}</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="small muted">Check the High tier against collector capacity. Actual missed-payment rates per tier need 60 days of outcomes.</p>
+  </section>
+  <section class="card">
+    <h2>Signals triggered</h2>
+    <table><thead><tr><th>Code</th><th>Signal</th><th>Customers</th></tr></thead><tbody>
+    {% for code, n in freq %}<tr><td><span data-tip="{{ SIGNALS[code][1] }}">{{ code }}</span></td><td>{{ SIGNALS[code][0] }}</td><td class="num">{{ n }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">None</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  <section class="card">
+    <h2>Contacts, last 30 days</h2>
+    <table><thead><tr><th>Outcome</th><th>Count</th></tr></thead><tbody>
+    {% for o in outcomes %}<tr><td>{{ o.outcome }}</td><td class="num">{{ o.n }}</td></tr>
+    {% else %}<tr><td colspan="2" class="muted">No contacts yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  <section class="card">
+    <h2>Reasons disputed by collectors</h2>
+    <table><thead><tr><th>Code</th><th>Signal</th><th>Disputes</th></tr></thead><tbody>
+    {% for d in disputes %}<tr><td>{{ d.code }}</td><td>{{ SIGNALS[d.code][0] }}</td><td class="num">{{ d.n }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">None</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="small muted">Frequent disputes point to a data quality problem in that source.</p>
+  </section>
+</div>
+{% endblock %}

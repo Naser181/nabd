@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Insights{% endblock %}
+{% macro table_view(title, rows, col1, col2) %}
+<details class="table-view"><summary>Show as table</summary>
+  <table><caption class="sr-only">{{ title }}</caption>
+    <thead><tr><th>{{ col1 }}</th><th class="num">{{ col2 }}</th></tr></thead>
+    <tbody>{% for a, b in rows %}<tr><td>{{ a }}</td><td class="num">{{ b }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% endmacro %}
+{% macro hbar_chart(c, title) %}
+<div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ title }}">
+  <line class="axis" x1="{{ c.x0 }}" x2="{{ c.x0 }}" y1="0" y2="{{ c.h }}"/>
+  {% for r in c.rows %}
+  <g class="hit" tabindex="0" data-tip="{{ r.label }}: {{ r.value }}">
+    <rect class="hit-area" x="0" y="{{ r.hit_y }}" width="{{ c.w }}" height="{{ r.hit_h }}"/>
+    <text class="cat" x="{{ c.x0 - 10 }}" y="{{ r.ty }}" text-anchor="end" dominant-baseline="middle">{{ r.label }}</text>
+    <path class="mark" d="{{ r.path }}"/>
+    <text class="val" x="{{ r.tip_x }}" y="{{ r.ty }}" dominant-baseline="middle">{{ r.value }}</text>
+  </g>
+  {% endfor %}
+</svg></div>
+{% endmacro %}
+
+{% block content %}
+<section class="hero">
+  <div class="eyebrow">Insights · for management</div>
+  <h1>What Nabd is telling us</h1>
+  <p>The strategic picture in one page: how much risk is building before the collection phase, what is driving it, how well the model targets it, and the decisions needed next. Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
+  {% include "_pulse.html" %}
+</section>
+
+<nav class="tabs section-jump" aria-label="Insights sections">
+  <a href="#portfolio" data-tip="Clients who owe the bank today: risk building before collections, drivers, targeting">Portfolio</a>
+  <a href="#new-lenders" data-tip="Clients who started financing in the last 12 months, scored on what happened to past clients">New lenders</a>
+</nav>
+<span id="portfolio"></span>
+
+{% if d.meta and d.meta.data_source == 'synthetic' %}<p class="note">Built on <b>synthetic</b> data: the figures show how the page works, not the bank's real position.</p>{% endif %}
+
+<div class="tiles exec">
+  <div class="tile t-high" tabindex="0" data-tip="High and Medium alerts, out of all customers Nabd watches."><b>{{ d.alerts }}</b><span>customers to help now, of {{ '{:,}'.format(d.watched) }} watched</span></div>
+  <div class="tile" tabindex="0" data-tip="Each alerted customer's chance of missing a payment, added up: the misses to expect if nobody acts."><b>{{ '%.0f'|format(d.expected_act) }}</b><span>missed payments expected in 60 days if nothing is done</span></div>
+  <div class="tile" tabindex="0" data-tip="Total instalments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(d.at_risk_amount) }}</b><span>JOD of instalments due in 30 days from these customers</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="On months the model never saw: the share of customers who went on to miss a payment that were in the riskiest 10%."><b>{{ '%.0f'|format((d.g10 or 0) * 100) }}%</b><span>of future missed payments found by calling the riskiest 10%</span></div>
+</div>
+
+<div class="grid exec-top">
+  <section class="card conclusions">
+    <h2>Conclusions</h2>
+    <ol>{% for c in d.conclusions %}<li>{{ c }}</li>{% endfor %}</ol>
+  </section>
+  <section class="card decisions">
+    <h2>Decisions needed from management</h2>
+    <ul>{% for title, why in d.decisions %}<li><b>{{ title }}.</b> {{ why }}</li>{% endfor %}</ul>
+  </section>
+</div>
+
+<div class="grid charts">
+  {% if d.charts.gain %}{% set c = d.charts.gain %}
+  <section class="card chart-card">
+    <h2>Calling the riskiest 10% reaches {{ c.mark.value }} of future missed payments</h2>
+    <p class="small muted">Share of missed payments caught (up) as more customers are contacted (across), riskiest first. Tested on months the model never saw.</p>
+    <div class="legend"><span class="key k-mark"></span>Nabd model <span class="key k-ref"></span>Random calls</div>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Gain chart: calling the riskiest 10 percent reaches {{ c.mark.value }} of missed payments">
+      {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
+      {% for x, lab in c.xticks %}<text class="tick" x="{{ x }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ lab }}</text>{% endfor %}
+      <path class="ref-line" d="{{ c.random }}"/>
+      <text class="ref-label" x="{{ c.rand_label.x }}" y="{{ c.rand_label.y }}">random</text>
+      <path class="line" d="{{ c.path }}"/>
+      <circle class="dot" cx="{{ c.mark.x }}" cy="{{ c.mark.y }}" r="5"/>
+      <text class="val" x="{{ c.mark.x + 10 }}" y="{{ c.mark.y - 8 }}">{{ c.mark.value }} at 10%</text>
+      {% for p in c.pts %}<g class="hit" tabindex="0" data-tip="{{ p.label }}: {{ p.value }}"><circle class="hit-area" cx="{{ p.x }}" cy="{{ p.y }}" r="14"/><circle class="dot small-dot" cx="{{ p.x }}" cy="{{ p.y }}" r="4"/></g>{% endfor %}
+    </svg></div>
+    {{ table_view("Gain chart", d.tables.gain, "Customers contacted", "Missed payments caught") }}
+  </section>
+  {% endif %}
+
+  {% if d.charts.drivers %}
+  <section class="card chart-card">
+    <h2>{% if d.leaders|length == 1 %}“{{ d.leaders[0] }}” drives the most alerts{% else %}{{ d.leaders|join(' and ') }} drive the most alerts{% endif %}</h2>
+    <p class="small muted">Alerts (High + Medium) by the customer behaviour scenario behind them.</p>
+    {{ hbar_chart(d.charts.drivers, "Alerts by scenario") }}
+    {{ table_view("Alerts by scenario", d.tables.drivers, "Scenario", "Alerts") }}
+  </section>
+  {% endif %}
+
+  {% if d.charts.trend %}{% set c = d.charts.trend %}
+  <section class="card chart-card">
+    <h2>Monthly missed-payment rate: {{ c.end.value }} in the latest month</h2>
+    <p class="small muted">Share of customers who missed a scheduled payment, by month. Nabd's goal is to bring this line down.</p>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Monthly missed-payment rate, latest {{ c.end.value }}">
+      {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
+      {% for x, lab in c.xticks %}<text class="tick" x="{{ x }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ lab }}</text>{% endfor %}
+      <path class="area" d="{{ c.area }}"/>
+      <path class="line" d="{{ c.path }}"/>
+      <circle class="dot" cx="{{ c.end.x }}" cy="{{ c.end.y }}" r="5"/>
+      {% for p in c.pts %}<g class="hit" tabindex="0" data-tip="{{ p.label }}: {{ p.value }}"><rect class="hit-area" x="{{ p.x - 12 }}" y="0" width="24" height="{{ c.base }}"/></g>{% endfor %}
+    </svg></div>
+    {{ table_view("Monthly missed-payment rate", d.tables.trend, "Month", "Missed-payment rate") }}
+  </section>
+  {% endif %}
+
+  <section class="card chart-card">
+    <h2>From {{ '{:,}'.format(d.watched) }} watched to {{ d.plans }} plans agreed</h2>
+    <p class="small muted">How customers move through Nabd, from detection to an agreed plan.</p>
+    {{ hbar_chart(d.charts.funnel, "Nabd funnel") }}
+    {{ table_view("Nabd funnel", d.tables.funnel, "Stage", "Customers") }}
+  </section>
+
+  {% set c = d.charts.weeks %}
+  {% if not d.at_risk_amount %}
+  <section class="card chart-card empty-chart">
+    <h2>Instalment timing lives in the Calendar</h2>
+    <p class="small muted">The data has no instalment due dates for alerted customers in the next 30 days. The Calendar estimates every instalment from START_DATE and shows, per day, month or year, how many were paid, are unpaid today or moved to collections.</p>
+    <p><a href="{{ url_for('due_calendar') }}">Open the Calendar →</a></p>
+  </section>
+  {% else %}
+  <section class="card chart-card">
+    <h2>{{ '{:,.0f}'.format(d.at_risk_amount) }} JOD falls due from alerted customers in 30 days</h2>
+    <p class="small muted">Instalments due from High and Medium alerts, by week starting.</p>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Instalments due from alerted customers by week">
+      {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab.replace(' JOD', '') }}</text>{% endfor %}
+      {% for col in c.cols %}
+      <g class="hit" tabindex="0" data-tip="Week of {{ col.label }}: {{ col.value }}">
+        <rect class="hit-area" x="{{ col.hit_x }}" y="0" width="{{ col.hit_w }}" height="{{ c.base }}"/>
+        <path class="mark" d="{{ col.path }}"/>
+        <text class="val" x="{{ col.cx }}" y="{{ col.cap_y }}" text-anchor="middle">{{ col.value.replace(' JOD', '') }}</text>
+        <text class="tick" x="{{ col.cx }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ col.label }}</text>
+      </g>{% endfor %}
+    </svg></div>
+    {{ table_view("Instalments due by week", d.tables.weeks, "Week starting", "Due (JOD)") }}
+  </section>
+  {% endif %}
+
+  {% if d.charts.products %}
+  <section class="card chart-card">
+    <h2>{{ d.products[0][0] }} holders make up most alerts</h2>
+    <p class="small muted">Alerted customers holding each product (a customer can hold several).</p>
+    {{ hbar_chart(d.charts.products, "Alerted customers by product") }}
+    {{ table_view("Alerted customers by product", d.tables.products, "Product", "Customers") }}
+  </section>
+  {% endif %}
+</div>
+
+<div class="section-divider" role="separator"></div>
+{% include "_new_lenders.html" %}
+{% endblock %}

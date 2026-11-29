@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Search results</h1>
+  <p>{% if rows %}{{ rows|length }} customer{{ 's' if rows|length != 1 }} match “{{ q }}”{% if rows|length == 25 %} (first 25 shown; type more of the ID to narrow it){% endif %}.{% else %}No customer matches “{{ q }}”{% if user.role == 'collector' %} among your assigned customers{% endif %}.{% endif %}</p>
+</div>
+{% if rows %}
+<div class="scroll card">
+<table>
+  <thead><tr><th>CUSTOMER_NO</th><th>RM_SEGMENT</th><th>Risk</th><th>Scenario</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr class="row-{{ (r.tier or 'low')|lower }}">
+    <td class="nowrap"><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a></td>
+    <td>{{ r.RM_SEGMENT }}</td>
+    <td>{% if r.in_scope %}<span class="pill t-{{ r.tier|lower }}">{{ r.tier }}</span>{% else %}<span class="status">Already late: collections</span>{% endif %}</td>
+    <td>{{ SCENARIOS[r.scenario].title if r.scenario else '–' }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

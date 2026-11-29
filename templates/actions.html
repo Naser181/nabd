@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Action Log{% endblock %}
+{% block content %}
+{% set OUT = {"promise_to_pay": "Promise to pay", "plan_agreed": "Plan agreed", "transferred": "Transferred to a person",
+              "declined": "Declined support", "no_answer": "No answer", "sent": "Reminder sent", "failed": "Failed"} %}
+{% set OUT_CLS = {"promise_to_pay": "v-agree", "plan_agreed": "v-agree", "transferred": "v-disagree", "declined": "v-review",
+                  "no_answer": "v-review", "sent": "v-agree", "failed": "v-disagree"} %}
+<section class="hero">
+  <div class="eyebrow">Action Log · Nabd + Awn</div>
+  <h1>What we did, and what customers told us</h1>
+  <p>The day before an instalment is due, Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history.</p>
+  {% include "_pulse.html" %}
+</section>
+
+{% if mode == 'simulation' %}
+<p class="note"><b>Simulation mode.</b> Awn isn't connected yet, so no real call or SMS is made: outcomes are generated to demonstrate the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
+{% endif %}
+
+<div class="tiles">
+  <div class="tile" tabindex="0" data-tip="Every action Awn took for your customers: calls and SMS reminders."><b>{{ stats.total }}</b><span>actions logged</span></div>
+  <div class="tile" tabindex="0" data-tip="AI calls placed, and the share the customer answered."><b>{{ stats.calls }}</b><span>calls{% if stats.answer_pct is not none %}, {{ stats.answer_pct }}% answered{% endif %}</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Calls that ended with a promise to pay or an agreed plan."><b>{{ stats.resolved }}</b><span>resolved by Awn (promise or plan)</span></div>
+  <div class="tile" tabindex="0" data-tip="Kind reminders sent because the balance could not cover the instalment."><b>{{ stats.sms }}</b><span>SMS reminders (funds short)</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="Calls Awn handed to a person (distress, job loss, dispute, or the customer asked) still waiting for a call-back."><b>{{ stats.awaiting }}</b><span>awaiting a colleague</span></div>
+</div>
+
+{% if user.role in ('lead', 'risk') %}
+<section class="card awn-run">
+  <h2>Run Awn now</h2>
+  <p class="small muted">Awn runs automatically each day after scoring (<code>flask --app app awn-run</code>). It skips customers at the contact limit, with a plan agreed, with an inactive file, or already contacted for this instalment.</p>
+  <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in {{ days_before }} day{{ 's' if days_before != 1 }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
+    <label class="choice-line"><input type="radio" name="window" value="week"> Demo: due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
+    <button>Run Awn{{ ' (simulation)' if mode == 'simulation' }}</button>
+  </form>
+</section>
+{% endif %}
+
+<nav class="tabs" aria-label="Filter">
+  <a href="?show=all" class="{{ 'on' if show == 'all' }}">All</a>
+  <a href="?show=calls" class="{{ 'on' if show == 'calls' }}">AI calls</a>
+  <a href="?show=sms" class="{{ 'on' if show == 'sms' }}">SMS reminders</a>
+  <a href="?show=awaiting" class="{{ 'on' if show == 'awaiting' }}">Awaiting a colleague ({{ stats.awaiting }})</a>
+  <a href="?show=human" class="{{ 'on' if show == 'human' }}">All hand-offs</a>
+</nav>
+
+<div class="scroll card">
+<table class="action-log">
+  <thead><tr><th>When</th><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>Why Nabd acted</th><th>Action</th><th>Customer feedback</th><th>Solution</th><th>Outcome</th><th>Next step</th></tr></thead>
+  <tbody>
+  {% for a in rows %}
+  <tr class="{{ 'row-high' if a.status == 'Awaiting human' }}">
+    <td class="nowrap small">{{ a.at[:16].replace('T', ' ') }}{% if a.mode == 'simulation' %}<div class="muted">simulated</div>{% endif %}</td>
+    <td class="nowrap"><a href="{{ url_for('customer', cid=a.CUSTOMER_NO) }}">{{ a.CUSTOMER_NO }}</a><div class="small muted">{{ a.CUSTOMER_NAME1 }}</div></td>
+    <td class="small">{{ a.trigger }}</td>
+    <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}SMS{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>
+    <td class="small">{{ a.feedback or '–' }}</td>
+    <td class="small">{% if a.channel == 'sms' %}<details><summary>Kind reminder (Arabic + English)</summary><div class="sms-text">{{ a.solution }}</div></details>
+      {% else %}{{ a.solution or '–' }}{% endif %}
+      {% set tr = a.transcript|fromjson %}{% if tr|length > 1 %}<details><summary>Call transcript</summary><ul class="transcript">{% for who, said in tr %}<li><b>{{ who }}:</b> {{ said }}</li>{% endfor %}</ul></details>{% endif %}</td>
+    <td class="nowrap"><span class="status {{ OUT_CLS.get(a.outcome, '') }}">{{ OUT.get(a.outcome, a.outcome) }}</span>
+      {% if a.status in ('Awaiting human', 'Handled') %}<div class="small {{ 'due-urgent' if a.status == 'Awaiting human' else 'muted' }}">{{ a.status }}{% if a.handler %} by {{ a.handler }}{% endif %}</div>{% endif %}</td>
+    <td class="small">{% if a.status == 'Awaiting human' and user.role in ('collector', 'lead') %}
+      <form method="post" action="{{ url_for('action_handled', aid=a.id) }}" class="handoff">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="outcome" aria-label="Call-back outcome">{% for o in outcomes %}<option>{{ o }}</option>{% endfor %}</select>
+        <input name="note" maxlength="500" placeholder="What was agreed" aria-label="Note">
+        <button class="secondary">Mark handled</button>
+      </form>
+      {% elif a.status == 'Handled' %}{{ a.handled_note or 'Handled' }}{% else %}{{ a.next_step }}{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No actions yet.{% if user.role in ('lead', 'risk') %} Use "Run Awn now" above.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

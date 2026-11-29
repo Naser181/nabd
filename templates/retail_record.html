@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}CUSTOMER_NO {{ cno }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="eyebrow">Retail DATA record · as in the sheet</div>
+  <h1>CUSTOMER_NO {{ cno }}</h1>
+  <p>Every field with the sheet's own name, in the sheet's order and as the sheet writes it. {{ recs|length }} record{{ 's' if recs|length != 1 }} (one per ACCOUNT and REPORT_DATE).</p>
+</section>
+
+{% for r in recs %}{% set s = scores.get((r.REPORT_DATE, r.ACCOUNT)) %}
+<section class="card">
+  <h2>ACCOUNT {{ r.ACCOUNT }} · REPORT_DATE {{ r.REPORT_DATE }}</h2>
+  {% if s %}
+  <div class="tiles">
+    <div class="tile {{ 't-high' if s.band == 'High' else 't-medium' if s.band == 'Medium' else 't-low' }}" tabindex="0" data-tip="Chance of being 30+ days past due once the financing has run 1–4 years, from past clients with the same start-of-financing profile.">
+      <b>{{ '%.1f'|format(s.probability * 100) }}%</b><span>chance of 30+ days late · <span class="pill t-{{ s.band|lower }}">{{ s.band }}</span></span></div>
+    <div class="tile" tabindex="0" data-tip="Months from START_DATE to REPORT_DATE. Clients under 12 months are new clients."><b>{{ s.months_on_book }}</b><span>months since START_DATE{{ ' · new client' if s.is_new }}</span></div>
+    <div class="tile" tabindex="0" data-tip="NUMBER_OF_DUEDAY on the report date."><b>{{ r.NUMBER_OF_DUEDAY or '0' }}</b><span>days past due now</span></div>
+  </div>
+  {% if not s.is_new %}<p class="small muted">Not a new client: this score is for reference only; Nabd's behaviour alerts watch existing clients.</p>{% endif %}
+  {% else %}<p class="small muted">Not scored: {{ 'overdrawn current accounts have no instalments' if r.SUB_TYPE == 'Overdrawn' else 'import the latest sheet to score it' }}.</p>{% endif %}
+  <dl class="details sheet">
+    {% for c in columns %}
+    <div{% if role.get(c) %} tabindex="0" data-tip="{{ role[c] }}"{% endif %}><dt>{{ c }}{% if role.get(c) %} <span class="small muted">· {{ role[c] }}</span>{% endif %}</dt>
+      <dd>{{ r[c] if r[c] else '–' }}{% if c in dates and r[c] and read_date(r[c]) != r[c] %} <span class="small muted">({{ read_date(r[c]) }})</span>{% endif %}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+{% endfor %}
+<p><a href="{{ url_for('insights_page') }}#new-lenders">← Insights · New lenders</a></p>
+{% endblock %}

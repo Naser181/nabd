@@ -1,0 +1,201 @@
+{# Insights -> New lenders: everything that was the New clients tab. Data in `nl` (app._new_lenders). #}
+{% macro nl_table_view(title, rows, col1, col2) %}
+<details class="table-view"><summary>Show as table</summary>
+  <table><caption class="sr-only">{{ title }}</caption>
+    <thead><tr><th>{{ col1 }}</th><th class="num">{{ col2 }}</th></tr></thead>
+    <tbody>{% for a, b in rows %}<tr><td>{{ a }}</td><td class="num">{{ b }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% endmacro %}
+<section class="hero nl-head" id="new-lenders">
+  <div class="eyebrow">New lenders · from the Retail DATA sheet</div>
+  <h2 class="nl-title">New lenders: which new clients are likely to fall behind</h2>
+  {% if nl %}
+  <p>Learned from what happened to clients who started financing 1–4 years before the report date of {{ nl.report }}, then applied to every client who started in the last 12 months. Records keep the sheet's own fields, as everywhere in Nabd. Search a CUSTOMER_NO at the top right to open its record.</p>
+  {% endif %}
+</section>
+
+{% if not nl %}
+<section class="card"><h2>No Retail DATA imported yet</h2>
+  <p>Import the sheet (CSV with its own column names), which also trains and scores:</p>
+  <pre>.\.venv\Scripts\python.exe -m flask --app app import-retail "path\to\Retail DATA.csv"</pre>
+</section>
+{% else %}{% set m = nl.meta %}{% set t = m.test %}
+<div class="tiles exec">
+  <div class="tile" tabindex="0" data-tip="Financed clients (overdrawn current accounts excluded) whose START_DATE is within 12 months of the report date."><b>{{ '{:,}'.format(nl.n) }}</b><span>new clients in the last 12 months</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="Each new client's chance of being 30+ days past due once their financing has run 1–4 years, added up."><b>{{ '{:,.0f}'.format(nl.expected) }}</b><span>expected to fall 30+ days behind ({{ '%.1f'|format(nl.rate * 100) }}%)</span></div>
+  <div class="tile" tabindex="0" data-tip="Each new client's chance × AMOUNT_DISBURSED_LCY, added up: new financing exposed to clients expected to fall behind."><b>{{ '{:,.0f}'.format(nl.at_risk) }}</b><span>JOD of new financing at risk</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Tested on clients who started in {{ m.test_year }}, a year the model never saw. 0.5 is a coin toss, 1.0 perfect. Benchmark: judging a client by their GL product line's past 30+ rate."><b>{{ '%.2f'|format(t.auc) }}</b><span>accuracy (AUC) on {{ m.test_year }} starts; product-line benchmark {{ '%.2f'|format(t.benchmark_auc) }}</span></div>
+</div>
+
+<div class="grid exec-top">
+  {% set c = nl.band_chart %}{% set hn = nl.band_rows[0][1] + nl.band_rows[1][1] %}{% set he = nl.band_rows[0][2] + nl.band_rows[1][2] %}
+  <section class="card chart-card">
+    <h2>High and Medium: {{ '%.0f'|format(hn / nl.n * 100 if nl.n else 0) }}% of new clients, {{ '%.0f'|format(he / nl.expected * 100 if nl.expected else 0) }}% of the expected late cases</h2>
+    <p class="small muted">Decision: give the High and Medium bands ({{ '{:,}'.format(hn) }} clients) a welcome call, a salary-day due date and a watch from the first instalment. That small list covers a large share of the risk. Expected late cases = each client's chance of being 30+ days late once seasoned, added up ({{ '{:,.0f}'.format(nl.expected) }} of {{ '{:,}'.format(nl.n) }}).</p>
+    <div class="legend"><span class="key k-high"></span>High <span class="key k-medium"></span>Medium <span class="key k-low"></span>Low</div>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Share of new clients and of expected late cases by risk band">
+      {% for r in c.rows %}
+      <text class="cat" x="{{ c.x0 - 10 }}" y="{{ r.ty }}" text-anchor="end" dominant-baseline="middle">{{ r.label }}</text>
+      {% for s in r.segs %}<g class="hit" tabindex="0" data-tip="{{ s.tip }}">
+        <rect class="seg seg-{{ s.band }}" x="{{ s.x }}" y="{{ r.y }}" width="{{ s.w }}" height="{{ c.bar }}" rx="3"/>
+        {% if s.show %}<text class="seg-val" x="{{ s.x + 8 }}" y="{{ r.ty }}" dominant-baseline="middle">{{ s.text }}</text>{% endif %}
+      </g>{% endfor %}{% endfor %}
+    </svg></div>
+    <details class="table-view"><summary>Show as table</summary>
+      <table><thead><tr><th>Band</th><th class="num">New clients</th><th class="num">Expected late cases</th></tr></thead>
+        <tbody>{% for b, n, e in nl.band_rows %}<tr><td>{{ b }}</td><td class="num">{{ '{:,}'.format(n) }}</td><td class="num">{{ '{:,.0f}'.format(e) }}</td></tr>{% endfor %}</tbody></table></details>
+  </section>
+
+  {% set c = nl.prod_chart %}{% set worse = c.rows|selectattr('worse')|list %}
+  <section class="card chart-card">
+    <h2>{% if worse %}{{ worse|map(attribute='label')|join(', ') }}: new clients look riskier than past ones{% else %}Every product's new clients look no riskier than past ones{% endif %}</h2>
+    <p class="small muted">Expected 30+ days late rate for new clients (orange) against what past clients of the same product reached at 1–4 years (grey). Decision: review underwriting where orange sits right of grey.</p>
+    <div class="legend"><span class="key k-mark"></span>New clients (expected) <span class="key k-ref"></span>Past clients (actual)</div>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Expected late rate of new clients against past clients, by product">
+      {% for x, lab in c.ticks %}<line class="grid-line" x1="{{ x }}" x2="{{ x }}" y1="8" y2="{{ c.h }}"/><text class="tick" x="{{ x }}" y="8" text-anchor="middle">{{ lab }}</text>{% endfor %}
+      {% for r in c.rows %}<g class="hit" tabindex="0" data-tip="{{ r.tip }}">
+        <rect class="hit-area" x="0" y="{{ r.y - 14 }}" width="{{ c.w }}" height="28"/>
+        <text class="cat" x="{{ c.x0 - 10 }}" y="{{ r.y }}" text-anchor="end" dominant-baseline="middle">{{ r.label }}</text>
+        {% if r.xp is not none %}<line class="db-line" x1="{{ r.xp }}" x2="{{ r.xe }}" y1="{{ r.y }}" y2="{{ r.y }}"/><circle class="db-past" cx="{{ r.xp }}" cy="{{ r.y }}" r="5"/>{% endif %}
+        <circle class="dot" cx="{{ r.xe }}" cy="{{ r.y }}" r="6"/>
+        <text class="val" x="{{ c.x1 + 12 }}" y="{{ r.y }}" dominant-baseline="middle">{{ r.exp }}</text>
+      </g>{% endfor %}
+    </svg></div>
+    <details class="table-view"><summary>Show as table</summary>
+      <table><thead><tr><th>SUB_TYPE</th><th class="num">New clients (expected)</th><th class="num">Past clients (actual)</th></tr></thead>
+        <tbody>{% for r in c.rows %}<tr><td>{{ r.label }}</td><td class="num">{{ r.exp }}</td><td class="num">{{ r.past }}</td></tr>{% endfor %}</tbody></table></details>
+  </section>
+</div>
+
+<section class="card readiness" aria-labelledby="ready-title">
+  <h2 id="ready-title">Ready to act on?</h2>
+  <p class="small muted">What has been checked before these scores guide decisions, and what is still open.</p>
+  <ol class="gates">
+    {% for status, title, detail in nl.gates %}
+    <li class="gate g-{{ status }}" tabindex="0" data-tip="{{ {'pass': 'Checked and passed', 'caution': 'Known limit: read the scores with this in mind', 'pending': 'Still to do'}[status] }}">
+      <span class="gate-icon" aria-hidden="true">{{ {'pass': '✓', 'caution': '!', 'pending': '…'}[status] }}</span>
+      <b>{{ title }}</b><span class="small muted">{{ detail }}</span>
+      <span class="sr-only">{{ {'pass': 'Passed', 'caution': 'Caution', 'pending': 'Pending'}[status] }}</span>
+    </li>
+    {% endfor %}
+    <li class="gate g-goal" tabindex="0" data-tip="Unlocks once validation and model-risk sign-off are done">
+      <span class="gate-icon" aria-hidden="true">→</span>
+      <b>Use for credit decisions</b><span class="small muted">{% if nl.gates|selectattr(0, 'equalto', 'pending')|list %}Today: use the scores to prioritise welcome calls and monitoring only{% else %}Ready{% endif %}</span>
+    </li>
+  </ol>
+</section>
+
+<div class="grid charts">
+  {% set c = nl.chart %}
+  <section class="card chart-card">
+    <h2>{{ nl.report[-4:] }} starts are forecast at {{ '%.1f'|format(nl.rate * 100) }}% 30+ days late</h2>
+    <p class="small muted">Share of financed clients 30+ days past due on {{ nl.report }}, by year their financing started. Older years have had longer to fall behind, and closed facilities have left the sheet. *Forecast for clients started in the last 12 months.</p>
+    <div class="legend"><span class="key k-mark"></span>Actual on the report date <span class="key k-ref"></span>Forecast</div>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="30+ days late by start year, with the forecast for new clients">
+      {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
+      {% for col in c.cols %}
+      <g class="hit" tabindex="0" data-tip="{{ col.label }}: {{ col.value }}{{ ' (forecast)' if loop.last }}">
+        <rect class="hit-area" x="{{ col.hit_x }}" y="0" width="{{ col.hit_w }}" height="{{ c.base }}"/>
+        <path class="mark{{ ' ref-mark' if loop.last }}" d="{{ col.path }}"/>
+        <text class="val" x="{{ col.cx }}" y="{{ col.cap_y }}" text-anchor="middle">{{ col.value }}</text>
+        <text class="tick" x="{{ col.cx }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ col.label }}</text>
+      </g>{% endfor %}
+    </svg></div>
+    {{ nl_table_view("30+ days late by start year", nl.chart_rows, "Start year", "30+ days late") }}
+  </section>
+
+  {% set c = nl.gain %}
+  <section class="card chart-card">
+    <h2>Checking the riskiest 10% finds {{ c.mark.value }} of clients who fall behind</h2>
+    <p class="small muted">Tested on {{ m.test_year }} starts the model never saw: share of 30+ days late clients found (up) as more clients are checked (across), riskiest first.</p>
+    <div class="legend"><span class="key k-mark"></span>Nabd model <span class="key k-ref"></span>Random order</div>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Gain chart on {{ m.test_year }} starts">
+      {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
+      {% for x, lab in c.xticks %}<text class="tick" x="{{ x }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ lab }}</text>{% endfor %}
+      <path class="ref-line" d="{{ c.random }}"/>
+      <text class="ref-label" x="{{ c.rand_label.x }}" y="{{ c.rand_label.y }}">random</text>
+      <path class="line" d="{{ c.path }}"/>
+      <circle class="dot" cx="{{ c.mark.x }}" cy="{{ c.mark.y }}" r="5"/>
+      <text class="val" x="{{ c.mark.x + 10 }}" y="{{ c.mark.y - 8 }}">{{ c.mark.value }} at 10%</text>
+      {% for p in c.pts %}<g class="hit" tabindex="0" data-tip="{{ p.label|replace('Contact', 'Check') }}: {{ p.value|replace('missed payments', 'late clients') }}"><circle class="hit-area" cx="{{ p.x }}" cy="{{ p.y }}" r="14"/><circle class="dot small-dot" cx="{{ p.x }}" cy="{{ p.y }}" r="4"/></g>{% endfor %}
+    </svg></div>
+    {{ nl_table_view("Gain chart", nl.gain_rows, "Clients checked", "Late clients found") }}
+  </section>
+
+  {% if nl.imp_chart %}
+  <section class="card chart-card">
+    <h2>{{ nl.importance[0][0] }} tells the most about who falls behind</h2>
+    <p class="small muted">Drop in accuracy (AUC) on {{ m.test_year }} starts when each input is shuffled. Inputs are all known when the financing starts.</p>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ nl.imp_chart.w }} {{ nl.imp_chart.h }}" role="img" aria-label="What the model relies on">
+      <line class="axis" x1="{{ nl.imp_chart.x0 }}" x2="{{ nl.imp_chart.x0 }}" y1="0" y2="{{ nl.imp_chart.h }}"/>
+      {% for r in nl.imp_chart.rows %}
+      <g class="hit" tabindex="0" data-tip="{{ r.label }}: AUC drops {{ r.value }} without it">
+        <rect class="hit-area" x="0" y="{{ r.hit_y }}" width="{{ nl.imp_chart.w }}" height="{{ r.hit_h }}"/>
+        <text class="cat" x="{{ nl.imp_chart.x0 - 10 }}" y="{{ r.ty }}" text-anchor="end" dominant-baseline="middle">{{ r.label }}</text>
+        <path class="mark" d="{{ r.path }}"/>
+        <text class="val" x="{{ r.tip_x }}" y="{{ r.ty }}" dominant-baseline="middle">{{ r.value }}</text>
+      </g>{% endfor %}
+    </svg></div>
+    {{ nl_table_view("What the model relies on", nl.imp_rows, "Input", "Drop in AUC") }}
+  </section>
+  {% endif %}
+
+  <section class="card chart-card">
+    <h2>New clients by product</h2>
+    <p class="small muted">Expected share 30+ days late once seasoned, against past clients of the same product at 1–4 years.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>SUB_TYPE</th><th class="num">New clients</th><th class="num">Expected 30+ late</th><th class="num">Past clients</th><th class="num">JOD at risk</th></tr></thead>
+      <tbody>{% for name, n, exp, past, amt in nl.products %}
+        <tr tabindex="0" data-tip="{{ name }}: {{ n }} new clients, {{ '%.1f'|format(exp * 100) }}% expected 30+ days late">
+          <td>{{ name }}</td><td class="num">{{ '{:,}'.format(n) }}</td><td class="num">{{ '%.1f'|format(exp * 100) }}%</td>
+          <td class="num">{{ '%.1f'|format(past * 100) ~ '%' if past is not none else '–' }}</td><td class="num">{{ '{:,.0f}'.format(amt) }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+
+<section class="card" id="nl-list">
+  <h2>New clients to watch</h2>
+  <nav class="tabs" aria-label="Risk band">
+    {% for b in ('High', 'Medium', 'Low', 'All') %}<a class="{{ 'on' if nl.show == b }}" href="{{ url_for('insights_page', band=b) }}#nl-list" {{ 'aria-current=page' if nl.show == b }} data-tip="{{ 'All new clients' if b == 'All' else b ~ ' risk new clients' }}">{{ b }}{% if b != 'All' %} · {{ nl.bands[b] }}{% endif %}</a>{% endfor %}
+  </nav>
+  <p class="small muted">High = riskiest 10% of past clients' scores ({{ '%.1f'|format(m.cutoffs.High * 100) }}%+), Medium = next 20% ({{ '%.1f'|format(m.cutoffs.Medium * 100) }}%+). Showing up to 100, riskiest first.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>CUSTOMER_NO</th><th>GL_DESC</th><th>BRANCH_NAME</th><th>START_DATE</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Chance 30+ late</th><th>Risk</th></tr></thead>
+    <tbody>{% for r in nl.listed %}
+      <tr><td><a href="{{ url_for('retail_record', customer_no=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a></td><td>{{ r.GL_DESC }}</td><td>{{ r.BRANCH_NAME }}</td>
+        <td class="nowrap">{{ sheet_date(r.start) }}</td><td class="num">{{ r.AMOUNT_DISBURSED_LCY or '–' }}</td><td class="num">{{ r.NUMBER_OF_DUEDAY or '0' }}</td>
+        <td class="num">{{ '%.1f'|format(r.probability * 100) }}%</td><td><span class="pill t-{{ r.band|lower }}">{{ r.band }}</span></td></tr>
+    {% else %}<tr><td colspan="8" class="muted">No new clients in this band.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<details class="card roi-method"><summary>How the model was built and checked</summary>
+  <ol>
+    <li><b>Learns from:</b> {{ '{:,}'.format(m.rows) }} financed clients who started {{ m.train_years[0] }}–{{ m.test_year }} (12–48 months before {{ m.report_date }}); {{ '{:,}'.format(m.events) }} ({{ '%.1f'|format(m.base_rate * 100) }}%) were 30+ days past due (NUMBER_OF_DUEDAY ≥ 30). Overdrawn current accounts are left out: they have no instalments.</li>
+    <li><b>Inputs</b>, all known when financing starts: {{ m.features|join(', ') }}. Not used: names, RM, balances, overdue amounts, CIF_STATUS, ACC_STATUS (they describe the outcome), GENDER, NATIONALITY, CORPORATE_GENDER.</li>
+    <li><b>Test:</b> trained on {{ m.train_years[0] }}–{{ m.train_years[1] }} starts, tested on {{ m.test_year }} starts: AUC {{ '%.3f'|format(t.auc) }} (benchmark {{ '%.3f'|format(t.benchmark_auc) }}), Brier {{ '%.3f'|format(t.brier) }}. Deployed: <b>{{ m.winner or 'Gradient boosting' }}</b>, calibrated (isotonic), then refit on all {{ m.train_years[0] }}–{{ m.test_year }} starts.</li>
+    <li><b>Dates:</b> the sheet writes dates m/d/yyyy; where Excel had turned one into a serial number it swapped day and month, so Nabd swaps them back.</li>
+  </ol>
+  {% if m.candidates %}
+  <div class="scroll"><table>
+    <caption class="small muted">Algorithms compared: each trained on {{ m.train_years[0] }}–{{ m.train_years[1] }} starts, tested on {{ m.test_year }} starts</caption>
+    <thead><tr><th>Algorithm</th><th class="num">AUC</th><th class="num">Gini</th><th class="num">Riskiest 10% hold</th><th class="num">Brier</th></tr></thead>
+    <tbody>{% for name, c in m.candidates.items() %}<tr class="{{ 'winner' if name == m.winner }}"><td>{{ name }}{% if name == m.winner %} <span class="badge">Deployed</span>{% endif %}</td>
+      <td class="num">{{ '%.3f'|format(c.auc) }}</td><td class="num">{{ '%.3f'|format(c.gini) }}</td><td class="num">{{ '%.0f'|format(c.capture_top10 * 100) }}%</td><td class="num">{{ '%.4f'|format(c.brier) }}</td></tr>{% endfor %}
+      <tr><td>Benchmark: GL product line's past rate</td><td class="num">{{ '%.3f'|format(t.benchmark_auc) }}</td><td></td><td></td><td></td></tr></tbody>
+  </table></div>
+  {% endif %}
+  <div class="scroll"><table>
+    <caption class="small muted">Calibration on {{ m.test_year }} starts</caption>
+    <thead><tr><th>Score band</th><th class="num">Clients</th><th class="num">Predicted</th><th class="num">Actual</th></tr></thead>
+    <tbody>{% for b in m.calibration %}<tr><td>{{ '%.1f'|format(b['from'] * 100) }}–{{ '%.1f'|format(b.to * 100) }}%</td><td class="num">{{ '{:,}'.format(b.clients) }}</td><td class="num">{{ '%.1f'|format(b.predicted * 100) }}%</td><td class="num">{{ '%.1f'|format(b.actual * 100) }}%</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="scroll"><table>
+    <caption class="small muted">Fairness check on {{ m.test_year }} starts (groups from fields the model never sees)</caption>
+    <thead><tr><th>Group</th><th class="num">Clients</th><th class="num">Actual 30+</th><th class="num">Predicted</th><th class="num">AUC</th></tr></thead>
+    <tbody>{% for f in m.fairness %}<tr><td>{{ f.group }}</td><td class="num">{{ '{:,}'.format(f.clients) }}</td><td class="num">{{ '%.1f'|format(f.actual * 100) }}%</td><td class="num">{{ '%.1f'|format(f.predicted * 100) }}%</td><td class="num">{{ '%.3f'|format(f.auc) if f.auc else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}

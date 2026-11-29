@@ -1,0 +1,90 @@
+<section class="hero">
+  <div class="eyebrow">Machine learning · trained, tested, calibrated</div>
+  <h1>The early-warning model</h1>
+  {% if meta and meta.kind == 'snapshot' %}
+  <p>Trained on the Retail DATA sheet ({{ meta.report_date }}). The sheet is one date, so the model learns what clients who have just slipped into early arrears (1–29 days past due) look like, then scores every client who is still up to date by how closely they match. It is tested on clients it never saw and compared with a simple benchmark.</p>
+  {% else %}
+  <p>Nabd trains several models on past months, tests each on the most recent months it never saw, and deploys the winner with calibrated probabilities. It predicts whether a customer who is up to date today will miss a payment within the next 60 days.</p>
+  {% endif %}
+  {% include "_pulse.html" %}
+</section>
+
+{% if not meta %}
+<div class="card"><p>No model trained yet: Nabd is scoring with the rule scorecard.</p>
+{% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Train the model</button></form>{% endif %}</div>
+{% else %}
+{% set w = meta.deployed_oot %}
+{% if meta.data_source == 'synthetic' %}<p class="note">Trained on <b>synthetic</b> data. These numbers prove the pipeline works; real precision is only known after retraining on the bank's own history.</p>{% endif %}
+
+<div class="tiles">
+  <div class="tile t-high" tabindex="0" data-tip="How well the model ranks customers who later missed a payment above those who didn't, on months it never saw."><b>{{ '%.3f'|format(w.auc) }}</b><span>AUC on unseen months (1.0 = perfect ranking, 0.5 = random)</span></div>
+  <div class="tile" tabindex="0" data-tip="Contacting the riskiest tenth of customers would reach this share of the missed payments."><b>{{ '%.0f'|format(w.capture_top10 * 100) }}%</b><span>of missed payments found in the riskiest 10%</span></div>
+  <div class="tile" tabindex="0" data-tip="Precision: of the riskiest tenth, the share who really missed a payment."><b>{{ '%.0f'|format(w.precision_top10 * 100) }}%</b><span>of the riskiest 10% did miss a payment</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Share of up-to-date customers who missed a payment within 60 days, on the test months."><b>{{ '%.1f'|format(w.base_rate * 100) }}%</b><span>average missed-payment rate</span></div>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <h2>Models compared on unseen months</h2>
+    <table>
+      <thead><tr><th>Model</th><th class="num">AUC</th><th class="num">Gini</th><th class="num">PR-AUC</th><th class="num">Brier</th></tr></thead>
+      <tbody>
+      {% for name, m in meta.candidates.items() %}
+      <tr class="{{ 'winner' if name == meta.winner }}"><td>{{ name }} {% if name == meta.winner %}<span class="badge">Deployed</span>{% endif %}</td>
+        <td class="num">{{ '%.3f'|format(m.auc) }}</td><td class="num">{{ '%.3f'|format(m.gini) }}</td>
+        <td class="num">{{ '%.3f'|format(m.pr_auc) }}</td><td class="num">{{ '%.4f'|format(m.brier) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="small muted">Higher AUC, Gini and PR-AUC are better; lower Brier is better. {% if meta.kind == 'snapshot' %}Each algorithm is trained on the same 70% of clients and tested on the same 30% it never saw; the best AUC is deployed, and the logistic scorecard wins any tie within 0.005 AUC because it is easier to validate. The benchmark judges each client by their GL product line's early-arrears rate.{% else %}The logistic scorecard wins any tie within 0.005 AUC, because it is easier to validate.{% endif %}</p>
+  </section>
+
+  <section class="card">
+    <h2>Are the probabilities honest?</h2>
+    <p class="small muted">Predicted against actual missed-payment rate, by risk band, on unseen months.</p>
+    {% for b in meta.calibration %}
+    <div class="bar-row"><span>{{ '%.1f'|format(b['from'] * 100) }}–{{ '%.1f'|format(b['to'] * 100) }}% <span class="muted">({{ b.customers }})</span></span>
+      <div>
+        <div class="bar"><i class="w-{{ [10, (b.predicted * 10)|round|int]|min }}"></i></div>
+        <div class="bar teal"><i class="w-{{ [10, (b.actual * 10)|round|int]|min }}"></i></div>
+      </div>
+      <span class="small nowrap">{{ '%.0f'|format(b.predicted * 100) }}% vs {{ '%.0f'|format(b.actual * 100) }}%</span></div>
+    {% endfor %}
+    <p class="small"><span class="pill t-high">Predicted</span> <span class="pill t-watch">Actual</span></p>
+  </section>
+
+  <section class="card">
+    <h2>What the model relies on</h2>
+    <p class="small muted">Drop in AUC when each input is scrambled (permutation importance).</p>
+    {% set top = (meta.importance[0].drop_in_auc if meta.importance and meta.importance[0].drop_in_auc > 0 else 1) %}
+    {% for f in meta.importance %}
+    <div class="bar-row"><span>{{ feature_labels.get(f.feature, f.feature) }}</span>
+      <div class="bar"><i class="w-{{ [10, ([0, f.drop_in_auc]|max / top * 10)|round|int]|min }}"></i></div>
+      <span class="small">{{ '%.3f'|format(f.drop_in_auc) }}</span></div>
+    {% endfor %}
+  </section>
+
+  <section class="card">
+    <h2>Training run</h2>
+    <table>
+      <tbody>
+      <tr><td>Trained</td><td>{{ meta.trained_at.replace('T', ' ') }}</td></tr>
+      <tr><td>Data</td><td>{{ meta.data_source }} · {{ meta.months[0] }} to {{ meta.months[1] }}</td></tr>
+      {% if meta.kind == 'snapshot' %}
+      <tr><td>Training rows</td><td>{{ '{:,}'.format(meta.rows) }} financed clients under 30 days past due, {{ '{:,}'.format(meta.events) }} in early arrears ({{ '%.1f'|format(meta.base_rate * 100) }}%)</td></tr>
+      <tr><td>Test</td><td>{{ meta.oot_months|join(', ') }} ({{ '{:,}'.format(w.rows) }} clients, {{ w.events }} in early arrears)</td></tr>
+      <tr><td>Predicts</td><td>How closely an up-to-date client matches clients 1–29 days past due</td></tr>
+      <tr><td>Inputs</td><td>{{ meta.features|join(', ') }}. Never GENDER, NATIONALITY, CORPORATE_GENDER, names, overdue amounts or CIF_STATUS.</td></tr>
+      <tr><td>Fairness</td><td>{% for f in meta.fairness %}{{ f.group }}: AUC {{ '%.3f'|format(f.auc) if f.auc else '–' }}{{ '; ' if not loop.last }}{% endfor %}</td></tr>
+      {% else %}
+      <tr><td>Training rows</td><td>{{ '{:,}'.format(meta.rows) }} customer-months, {{ '{:,}'.format(meta.events) }} missed payments</td></tr>
+      <tr><td>Unseen test months</td><td>{{ meta.oot_months|join(', ') }} ({{ w.rows }} rows, {{ w.events }} misses)</td></tr>
+      <tr><td>Predicts</td><td>Missed payment within {{ meta.horizon_months }} months (~60 days)</td></tr>
+      <tr><td>Inputs</td><td>{{ meta.features|length }} behaviour ratios; no gender, age, nationality or other protected attributes</td></tr>
+      {% endif %}
+      </tbody>
+    </table>
+    {% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Retrain now</button></form>{% endif %}
+  </section>
+</div>
+{% endif %}

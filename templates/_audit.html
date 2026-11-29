@@ -1,0 +1,6 @@
+<div class="head"><h1>Audit log</h1><p class="muted">Latest 300 events: logins, customer views, contacts, overrides, settings changes, scoring runs.</p></div>
+<div class="scroll">
+<table class="small"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.at.replace('T', ' ') }}</td><td>{{ r.username or 'system' }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}
+</tbody></table>
+</div>

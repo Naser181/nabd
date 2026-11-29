@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% macro money(v) %}{{ '{:,.0f}'.format(v) }}{% endmacro %}
+{% macro short(v) %}{% if v >= 1000000 %}{{ '%.1f'|format(v / 1000000) }}M{% elif v >= 1000 %}{{ '%.0f'|format(v / 1000) }}k{% else %}{{ '%.0f'|format(v) }}{% endif %}{% endmacro %}
+{% macro mix(a) %}{% set tot = a.n or 1 %}{% set ns = namespace(x=0) %}<svg class="mix" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">{% for s in statuses %}{% if a[s] %}{% set w = a[s] / tot * 100 %}<rect class="st-{{ s }}" x="{{ ns.x }}" y="0" width="{{ [w - 0.8, 0.6]|max }}" height="6"/>{% set ns.x = ns.x + w %}{% endif %}{% endfor %}</svg>{% endmacro %}
+{% block content %}
+<div class="head">
+  <h1>Due-date calendar</h1>
+  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}When instalments fall due, how much, on which loan types, and what happened: paid, unpaid today, or moved to the collection phase. Status as of {{ report or rep }}{% if report %} (the Retail DATA sheet's REPORT_DATE){% endif %}. {{ '{:,}'.format(scheduled) }} instalment loans scheduled.</p>
+  <p class="note small">Due dates are <b>estimated</b>: the instalment day is the START_DATE's day of the month and the amount is what is owed ÷ months left to MATURITY_DATE, until the core system's schedule is connected. Cards and overdrawn accounts have no fixed instalment and are not shown.</p>
+</div>
+
+<div class="cal-bar">
+  <nav class="tabs" aria-label="Calendar view">
+    {% for v, label in (('day', 'Daily'), ('month', 'Monthly'), ('year', 'Yearly')) %}
+    <a href="{{ url_for('due_calendar', view=v, y=sel.year, m=sel.month, d=sel.day) }}" class="{{ 'on' if view == v }}" data-tip="{{ {'day': 'Every lender due on one date', 'month': 'Each day of the month, with amounts and outcomes', 'year': 'Each month of the year'}[v] }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="cal-nav">
+    <a class="button secondary" href="{{ url_for('due_calendar', **prev) }}" aria-label="Previous">←</a>
+    <b>{% if view == 'year' %}{{ sel.year }}{% elif view == 'month' %}{{ sel.strftime('%B %Y') }}{% else %}{{ sel.strftime('%A %d %B %Y') }}{% endif %}</b>
+    <a class="button secondary" href="{{ url_for('due_calendar', **next) }}" aria-label="Next">→</a>
+    <a class="small" href="{{ url_for('due_calendar', view=view, y=rep.year, m=rep.month, d=rep.day) }}">Report date</a>
+  </div>
+</div>
+
+{% set a = total %}
+<div class="tiles">
+  <div class="tile" tabindex="0" data-tip="{% if view == 'year' %}Instalments due in the year: each lender counts once per month they owe{% else %}Lenders with an instalment due in this {{ view }}{% endif %}"><b>{{ '{:,}'.format(a.n) }}</b><span>{{ 'instalments due (lender-months)' if view == 'year' else 'lenders due' }}</span></div>
+  <div class="tile" tabindex="0" data-tip="Estimated instalment amounts due"><b>{{ money(a.amount) }}</b><span>JOD due</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Due on or before the report date and paid: nothing overdue from that date"><b>{{ '{:,}'.format(a.resolved) }}</b><span>resolved (paid)</span></div>
+  <div class="tile t-medium" tabindex="0" data-tip="Fell due and unpaid, still at 0 days past due: the last moment before collections"><b>{{ '{:,}'.format(a.unpaid) }}</b><span>unpaid today (0 days)</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="Unpaid and now past due: moved to the collection phase ({{ a.c30 }} of them 30+ days)"><b>{{ '{:,}'.format(a.collections) }}</b><span>moved to collections{% if a.c30 %} · {{ a.c30 }} at 30+ days{% endif %}</span></div>
+  <div class="tile" tabindex="0" data-tip="Due after the report date; {{ a.at_risk }} of them are High or Medium alerts today"><b>{{ '{:,}'.format(a.upcoming) }}</b><span>upcoming{% if a.at_risk %} · {{ '{:,}'.format(a.at_risk) }} at risk{% endif %}</span></div>
+</div>
+
+<div class="legend cal-legend">{% for s in statuses %}<span class="key k-st st-{{ s }}"></span>{{ labels[s] }} {% endfor %}</div>
+
+{% if view == 'month' %}
+<section class="card">
+  <div class="scroll">
+  <table class="cal-grid" aria-label="{{ sel.strftime('%B %Y') }}: lenders and amounts due each day">
+    <thead><tr>{% for wd in ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat') %}<th scope="col">{{ wd }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for wk in weeks %}<tr>
+      {% for dn in wk %}
+      {% if dn == 0 %}<td class="cal-empty"></td>
+      {% else %}{% set ag = days.get(dn) %}
+      <td class="cal-day heat-{{ heat.get(dn, 0) if ag else 'none' }}{{ ' cal-rep' if (sel.year, sel.month, dn) == (rep.year, rep.month, rep.day) }}">
+        <a href="{{ url_for('due_calendar', view='day', y=sel.year, m=sel.month, d=dn) }}" data-tip="{% if ag %}{{ ag.n }} lenders · {{ money(ag.amount) }} JOD · {{ ag.resolved }} resolved, {{ ag.unpaid }} unpaid today, {{ ag.collections }} in collections, {{ ag.upcoming }} upcoming{% else %}Nothing due{% endif %}">
+          <span class="cal-num">{{ dn }}</span>
+          {% if ag %}<span class="cal-n">{{ '{:,}'.format(ag.n) }} <small>lenders</small></span>
+          <span class="cal-amt">{{ short(ag.amount) }} JOD</span>{{ mix(ag) }}{% endif %}
+        </a></td>
+      {% endif %}{% endfor %}
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="small muted">Darker days have more due. The bar in each day shows outcomes. Click a day for the lenders due.</p>
+</section>
+{% elif view == 'year' %}
+<div class="cal-year">
+  {% for mo, ag in months.items() %}
+  <a class="card cal-month heat-{{ heat.get(mo, 0) if ag.n else 'none' }}" href="{{ url_for('due_calendar', view='month', y=sel.year, m=mo) }}" data-tip="{{ ag.n }} lenders · {{ money(ag.amount) }} JOD">
+    <b>{{ ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][mo] }}</b>
+    <span class="cal-n">{{ '{:,}'.format(ag.n) }} <small>lenders</small></span>
+    <span class="cal-amt">{{ short(ag.amount) }} JOD</span>{{ mix(ag) }}
+    <span class="small muted">{{ ag.resolved }} resolved · {{ ag.unpaid }} unpaid · {{ ag.collections }} collections · {{ ag.upcoming }} upcoming</span>
+  </a>{% endfor %}
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>By type of loan</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>SUB_TYPE</th><th class="num">Lenders due</th><th class="num">JOD due</th>{% for s in statuses %}<th class="num">{{ labels[s] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for t, v in total.types.items()|sort(attribute='1.n', reverse=True) %}
+      <tr tabindex="0" data-tip="{{ t }}: {{ v.n }} lenders, {{ money(v.amount) }} JOD"><td>{{ t }}</td><td class="num">{{ '{:,}'.format(v.n) }}</td><td class="num">{{ money(v.amount) }}</td>
+        {% for s in statuses %}<td class="num">{{ '{:,}'.format(v[s]) }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="7" class="muted">Nothing due.</td></tr>{% endfor %}</tbody>
+    {% if total.types %}<tfoot><tr><th scope="row">Total</th><td class="num">{{ '{:,}'.format(total.n) }}</td><td class="num">{{ money(total.amount) }}</td>{% for s in statuses %}<td class="num">{{ '{:,}'.format(total[s]) }}</td>{% endfor %}</tr></tfoot>{% endif %}
+  </table></div>
+</section>
+
+{% if view == 'day' %}
+<section class="card">
+  <h2>Lenders due on {{ sel.strftime('%d %B %Y') }}</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>SUB_TYPE</th><th class="num">Instalment (est.)</th><th>Outcome</th><th class="num">NUMBER_OF_DUEDAY</th><th>Risk</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr><td class="nowrap"><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a><div class="small muted">{{ r.name }}</div></td>
+        <td>{{ r.type }}</td><td class="num">{{ money(r.amount) }}</td>
+        <td><span class="status st-badge st-{{ r.status }}">{{ labels[r.status] }}</span></td><td class="num">{{ r.dpd }}</td>
+        <td>{% if r.tier %}<span class="pill t-{{ r.tier|lower }}">{{ r.tier }}</span>{% else %}–{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No instalments due on this date.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if shown > rows|length %}<p class="small muted">Showing {{ rows|length }} of {{ '{:,}'.format(shown) }}: collections and unpaid first, then by amount.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

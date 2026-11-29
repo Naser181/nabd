@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% block title %}{{ c.CUSTOMER_NO }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('queue') }}">← Alerts</a></p>
+<div class="head">
+  <h1><span class="muted small">CUSTOMER_NO</span> {{ c.CUSTOMER_NO }} {% if tier %}<span class="pill t-{{ tier|lower }}">{{ tier }}</span>{% endif %}
+    {% if sc and sc.in_scope %}<span class="status s-{{ status|lower|replace(' ', '-') }}">{{ status }}</span>{% endif %}</h1>
+  {% if in_sheet %}
+  <p class="muted">{{ c.CUSTOMER_NAME1 }} · {{ c.RM_SEGMENT }} · {{ c.BRANCH_NAME }} · Collector: {{ c.collector or '–' }}{% if user.role in ('lead', 'risk') %} · <a href="{{ url_for('retail_record', customer_no=c.CUSTOMER_NO) }}">All 54 fields in the Retail DATA sheet</a>{% endif %}</p>
+  {% else %}
+  <p class="muted">{{ c.CUSTOMER_NAME1 }} · {{ c.RM_SEGMENT }} · {{ c.employer_sector ~ ' sector employer' if c.employer_sector else 'Self-employed' }} · {{ 'Salary transfer' if c.salary_transfer else 'No salary transfer' }} · Customer for {{ c.tenure_months }} months · Collector: {{ c.collector or '–' }}</p>
+  {% endif %}
+</div>
+
+{% if sc and not sc.in_scope %}
+  <div class="card"><p>A payment is already overdue, so this customer is in the collection phase and handled by standard collections, not Nabd.</p></div>
+{% endif %}
+
+<div class="grid">
+  {% if sc and sc.in_scope %}
+  <section class="card">
+    <h2>Risk</h2>
+    {% set pct = sc.probability * 100 %}
+    <div class="gauge">
+      <svg viewBox="0 0 120 120" role="img" aria-label="{{ '%.0f'|format(pct) }} percent chance of missing a payment">
+        <circle class="track" cx="60" cy="60" r="50"/>
+        <circle class="value g-{{ sc.tier|lower }}" cx="60" cy="60" r="50" stroke-dasharray="{{ '%.1f'|format(pct * 3.1416) }} 400"/>
+      </svg>
+      <div>
+        <div class="pct">{{ '%.0f'|format(pct) }}%</div>
+        <div class="muted small">{% if in_sheet %}chance of slipping behind on a payment: how closely they match clients in early arrears (1–29 days) in the sheet{% else %}chance of missing a payment in the next 60 days{% endif %}</div>
+        <p class="small">Decided by <b>{{ sc.model }}</b> · model level {{ sc.tier }} · rule scorecard {{ '%.0f'|format(sc.p_rule * 100) }}% ({{ rule_tier }})</p>
+      </div>
+    </div>
+    {% if not next_due and sc.next_amount %}<p><span class="due-urgent">Unpaid on REPORT_DATE:</span> <b>{{ '{:,.3f}'.format(sc.next_amount) }} JOD</b> overdue (OVERDUE_PRINCIPAL_LCY + OVERDUE_INT_COMM_LCY) at 0 days past due.</p>{% endif %}
+    {% if next_due %}<p>Next payment: <b>{{ '{:,.0f}'.format(sc.next_amount or 0) }} JOD</b> on {{ next_due }} (<span class="{{ 'due-urgent' if (next_due - today).days <= urgent_days }}">{{ due_in((next_due - today).days) }}</span>).</p>{% endif %}
+    {% if sc.override_tier %}<p class="note">Overridden to <b>{{ sc.override_tier }}</b> by {{ sc.override_name }}: {{ sc.override_reason }}</p>{% endif %}
+    {% if ai_reasons %}
+    <h3>Why the AI rates them so</h3>
+    {% set top = ai_reasons[0].pts or 1 %}
+    {% for a in ai_reasons %}
+    <div class="bar-row" tabindex="0" data-tip="Setting {{ a.input }} to the portfolio's typical value lowers this client's predicted chance by {{ a.pts }} points">
+      <span>{{ a.input }}: <b>{{ a.value }}</b></span>
+      <div class="bar teal"><i class="w-{{ [10, [1, (a.pts / top * 10)|round|int]|max]|min }}"></i></div>
+      <span class="small nowrap">+{{ a.pts }} pts</span></div>
+    {% endfor %}
+    <p class="small muted">The inputs pushing this client's risk up most, worked out for this client by re-predicting with each input set to the portfolio's typical value.</p>
+    {% endif %}
+    {% if new_lender %}<p class="note">New lender (started in the last 12 months): the new-lender model gives a <b>{{ '%.0f'|format(new_lender.probability * 100) }}%</b> chance of reaching 30+ days late once the financing has run 1–4 years ({{ new_lender.band }}).</p>{% endif %}
+    <p class="small muted">The customer has not missed a payment. The score estimates risk; it is not proof. Never tell the customer "our system says you will default".</p>
+  </section>
+
+  <section class="card">
+    <h2>Eval Agent</h2>
+    {% set verdict, findings = evaluation %}
+    <p><span class="status v-{{ verdict|lower }}">{{ verdict }}</span> <span class="muted small">local second opinion, nothing leaves the bank</span></p>
+    {% if findings %}<ul class="findings">{% for level, text in findings %}<li><b>{{ level }}:</b> {{ text }}</li>{% endfor %}</ul>
+    {% else %}<p class="small muted">Model, rule scorecard and evidence all point the same way.</p>{% endif %}
+    <h3>Jev (typesafe.ai)</h3>
+    {% if jev %}<p class="small">Last check {{ jev.at.replace('T', ' ') }}:
+      {% if jev.error %}<span class="due-urgent">{{ jev.error }}</span>{% else %}<b>{{ jev.verdict|replace('_', ' ') }}</b>
+      ({{ '%.0f'|format((jev.confidence or 0) * 100) }}% confidence){% endif %}</p>{% endif %}
+    {% if in_sheet %}<p class="small muted">Off for real clients: their data stays in the bank.</p>
+    {% elif user.role in ('lead', 'risk') %}
+      {% if jev_on %}<form method="post" action="{{ url_for('eval_jev', cid=c.CUSTOMER_NO) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="secondary">Ask Jev to check this decision</button></form>
+        <p class="small muted">Sends anonymised ratios and signal names only, no ID, name or amounts.</p>
+      {% else %}<p class="small muted">Not connected. Credit risk can connect it in {% if user.role == 'risk' %}<a href="{{ url_for('settings') }}#jev">Settings</a>{% else %}Settings{% endif %}, after bank, privacy and CBJ approval.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>What changed</h2>
+    {% if signals %}
+    <table><thead><tr><th>Code</th><th>Change (say it gently)</th><th class="num">Weight</th></tr></thead><tbody>
+      {% for s in signals %}<tr><td><span data-tip="{{ s.name }}{% if s.scenario %} · scenario: {{ SCENARIOS[s.scenario].title }}{% endif %}">{{ s.code }}</span></td><td>{{ s.reason }}</td><td class="num">{{ s.weight }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No payment-pattern changes detected.</p>{% endif %}
+  </section>
+</div>
+
+{% if sc and sc.in_scope %}
+<div class="grid">
+  <section class="card" id="brief">
+    <h2>Case brief <span class="muted small">written by {{ brief.generator if brief else (slm_name if slm_on else 'template') }}</span></h2>
+    {% if brief %}
+      <p class="brief-text">{{ brief.text }}</p>
+      <p><span class="status v-{{ {'Accurate': 'agree', 'Needs review': 'review', 'Inaccurate': 'disagree'}[brief.verdict] }}">Eval Agent: {{ brief.verdict }} · {{ brief.score }}/100</span>
+        <span class="muted small">{{ brief.at.replace('T', ' ') }} · {{ '%.1f'|format((brief.ms or 0) / 1000) }} s</span></p>
+      {% if brief_issues %}<ul class="findings">{% for i in brief_issues %}<li>{{ i }}</li>{% endfor %}</ul>
+      {% else %}<p class="small muted">Every number and claim matches the facts Nabd gave the model.</p>{% endif %}
+    {% else %}<p class="muted">No brief yet.</p>{% endif %}
+    <form method="post" action="{{ url_for('customer_brief', cid=c.CUSTOMER_NO) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary">{{ 'Rewrite brief' if brief else 'Write brief' }}</button></form>
+    <p class="small muted">The model runs on this server and is given only the checked facts above. A brief supports the collector; it is never sent to the customer.</p>
+  </section>
+
+  <section class="card">
+    <h2>Scenario forecasts <span class="muted small">next 60 days</span></h2>
+    {% if forecasts %}
+    {% for title, key, p in forecasts %}
+    <div class="bar-row"><span>{{ title }}{% if key == sc.scenario %} <span class="badge">Now</span>{% endif %}</span>
+      <div class="bar"><i class="w-{{ [10, (p * 10)|round|int]|min }}"></i></div>
+      <span class="small nowrap">{{ '%.0f'|format(p * 100) }}%</span></div>
+    {% endfor %}
+    <p class="small muted">One ML model per playbook scenario estimates the chance that scenario shows up for this customer within 60 days. "Now" marks the scenario already seen.</p>
+    {% else %}<p class="muted">Scenario models not trained yet.</p>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+{% if scenario and tier in ('High', 'Medium') %}
+<section class="card playbook">
+  <h2>Scenario: {{ scenario.title }}</h2>
+  <p>{{ scenario.meaning }}</p>
+  <div class="grid">
+    <div><h3>Steps</h3><ol>{% for st in scenario.steps %}<li>{{ st }}</li>{% endfor %}</ol></div>
+    <div><h3>You may offer</h3><ul>{% for o in scenario.offer %}<li>{{ o }}</li>{% endfor %}</ul>
+      <h3>Escalate to the team lead when</h3><p>{{ scenario.escalate }}</p>
+      {% if other_scenarios %}<p class="small muted">Also seen: {% for k in other_scenarios %}{{ SCENARIOS[k].title }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}</div>
+  </div>
+  <details><summary>Rules for every contact</summary><ul>{% for r in rules %}<li>{{ r }}</li>{% endfor %}</ul></details>
+</section>
+{% endif %}
+
+<div class="grid">
+{% if user.role in ('collector', 'lead') and sc and sc.in_scope %}
+  <section class="card">
+    <h2>Log a contact</h2>
+    <form method="post" action="{{ url_for('log_contact', cid=c.CUSTOMER_NO) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Outcome <select name="outcome" required>{% for o in outcomes %}<option>{{ o }}</option>{% endfor %}</select></label>
+      <label>Action taken <select name="action" required>{% for a in actions %}<option>{{ a }}</option>{% endfor %}</select></label>
+      <label>A change shown was factually wrong (optional)
+        <select name="disputed_reason"><option value="">No</option>{% for s in signals %}<option value="{{ s.code }}">{{ s.code }}: {{ s.reason }}</option>{% endfor %}</select></label>
+      <label>Notes <textarea name="notes" rows="3" maxlength="1000" placeholder="Circumstances, agreed next step"></textarea></label>
+      <button>Save contact</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Override risk level</h2>
+    <form method="post" action="{{ url_for('override', cid=c.CUSTOMER_NO) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>New level <select name="tier"><option value="">Clear override</option>{% for t in tiers %}<option {{ 'selected' if sc.override_tier == t }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Reason (required) <input name="reason" maxlength="300" placeholder="e.g. employer delayed all salaries this month"></label>
+      <button class="secondary">Save override</button>
+    </form>
+  </section>
+{% endif %}
+</div>
+
+<section class="card">
+  <h2>Facilities <span class="muted small">as in the Retail DATA sheet</span></h2>
+  <div class="scroll">
+  <table><thead><tr><th>ACCOUNT</th><th>SUB_TYPE</th><th>GL_DESC</th><th>CCY</th><th class="num">JOD</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">DEBIT_INTEREST_RATE</th><th>START_DATE</th><th>MATURITY_DATE</th><th>ACC_STATUS</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Instalment</th><th class="num">Limit</th><th>Due day</th></tr></thead><tbody>
+  {% for p in products %}<tr><td class="nowrap">{{ p.ACCOUNT }}</td><td>{{ p.SUB_TYPE }}</td><td>{{ p.GL_DESC }}</td><td>{{ p.CCY }}</td>
+    <td class="num">{{ '{:,.3f}'.format(p.JOD) }}</td><td class="num">{{ '{:,.0f}'.format(p.AMOUNT_DISBURSED_LCY) if p.AMOUNT_DISBURSED_LCY else '–' }}</td>
+    <td class="num">{{ p.DEBIT_INTEREST_RATE }}</td><td class="nowrap">{{ p.START_DATE or '–' }}</td><td class="nowrap">{{ p.MATURITY_DATE or '–' }}</td><td>{{ p.ACC_STATUS }}</td>
+    <td class="num">{{ p.NUMBER_OF_DUEDAY }}</td>
+    <td class="num">{{ '{:,.0f}'.format(p.instalment) if p.instalment else '–' }}</td><td class="num">{{ '{:,.0f}'.format(p.credit_limit) if p.credit_limit else '–' }}</td>
+    <td>{{ p.due_day or '–' }}</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</section>
+
+<section class="card position" id="position">
+  <h2>Customer Position</h2>
+  <div class="position-grid">
+    <dl class="details">
+      <div><dt>CUSTOMER_NO</dt><dd>{{ c.CUSTOMER_NO }}</dd></div>
+      <div><dt>CUSTOMER_NAME1</dt><dd>{{ c.CUSTOMER_NAME1 or '–' }}</dd></div>
+      <div><dt>CIF creation date</dt><dd>{{ c.cif_created or '–' }}</dd></div>
+      <div><dt>RM_SEGMENT</dt><dd>{{ c.RM_SEGMENT }}</dd></div>
+      <div><dt>ECONOMIC_SECTOR_DESC</dt><dd lang="ar">{{ c.ECONOMIC_SECTOR_DESC or '–' }}</dd></div>
+      <div><dt>GENDER</dt><dd>{{ c.GENDER or '–' }}</dd></div>
+      <div><dt>NATIONALITY</dt><dd>{{ c.NATIONALITY or '–' }}</dd></div>
+      <div><dt>RESIDENT</dt><dd>{{ c.RESIDENT or '–' }}</dd></div>
+      <div><dt>RM_DESC</dt><dd>{{ c.RM_DESC or '–' }}</dd></div>
+      <div><dt>BRANCH_CODE · BRANCH_NAME</dt><dd>{{ c.BRANCH_CODE }} · {{ c.BRANCH_NAME or '–' }}</dd></div>
+      <div><dt>CIF_STATUS</dt><dd>{% if c.CIF_STATUS %}<span class="status {{ 'v-agree' if c.CIF_STATUS == 'NORM' else 'v-review' }}">{{ c.CIF_STATUS }}</span>{% else %}–{% endif %}</dd></div>
+      <div><dt>CUSTOMER_DORMANT</dt><dd>{{ c.CUSTOMER_DORMANT or '–' }}</dd></div>
+      <div><dt>Mobile number</dt><dd class="nowrap">{{ c.mobile or '–' }}</dd></div>
+    </dl>
+    <table class="holdings">
+      <thead><tr><th>Holding</th><th>Details</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+      {% for group, items, amount, what in position.rows %}
+        <tr class="{{ 'empty' if not items }}"><td class="nowrap">{{ group }}</td>
+          <td class="small">{% for i in items %}<div>{{ i }}</div>{% else %}<span class="muted">None</span>{% endfor %}</td>
+          <td class="num nowrap">{{ amount }}{% if amount and what %}<div class="small muted">{{ what }}</div>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr><th scope="row" colspan="2">Total deposits (CASA + TD + CD)</th><td class="num nowrap">{{ position.deposits }}</td></tr>
+        <tr><th scope="row" colspan="2">Total borrowing (loans + overdraft + cards)</th><td class="num nowrap">{{ position.borrowing }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+  <p class="small muted">Summary for the call. Field names in capitals are the Retail DATA sheet's; JOD is signed like the sheet (owed to the bank is negative). GENDER, NATIONALITY and the other details are shown for context only; none of them are used by the risk models.</p>
+</section>
+
+<section class="card">
+  <h2>Last 12 months</h2>
+  {% if not months %}<p class="muted">No monthly behaviour data yet. The Retail DATA sheet is a single REPORT_DATE; importing each month's sheet builds this history.</p>{% endif %}
+  <div class="scroll">
+  <table class="small"><thead><tr><th>Month</th><th class="num">Salary</th><th>Salary day</th><th class="num">Inflows</th><th class="num">Debits</th><th class="num">Min balance</th><th>Paid days early</th><th class="num">Card use</th><th class="num">Card paid</th><th class="num">Overdraft days</th><th class="num">Cash out</th><th class="num">Returned cheques</th><th class="num">Failed debits</th><th class="num">Other lenders</th></tr></thead><tbody>
+  {% for m in months %}<tr><td>{{ m.month }}</td><td class="num">{{ '{:,.0f}'.format(m.salary) }}</td><td>{{ m.salary_day or '–' }}</td>
+    <td class="num">{{ '{:,.0f}'.format(m.inflows) }}</td><td class="num">{{ '{:,.0f}'.format(m.debits) }}</td>
+    <td class="num">{{ '{:,.0f}'.format(m.min_balance) }}</td><td>{{ m.pay_lead_days if m.pay_lead_days is not none else '–' }}</td>
+    <td class="num">{{ '%.0f%%'|format(m.card_util * 100) if m.card_util is not none else '–' }}</td>
+    <td class="num">{{ '%.0f%%'|format(m.card_paid_ratio * 100) if m.card_paid_ratio is not none else '–' }}{% if m.card_paid_late %} late{% endif %}</td>
+    <td class="num">{{ m.od_days }}</td><td class="num">{{ '{:,.0f}'.format(m.cash_withdrawals) }}</td><td class="num">{{ m.nsf_cheques }}</td>
+    <td class="num">{{ m.failed_debits }}</td><td class="num">{{ '{:,.0f}'.format(m.other_lender_payments) }}</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Contact history</h2>
+  <div class="scroll">
+  <table><thead><tr><th>When</th><th>By</th><th>Outcome</th><th>Action</th><th>Disputed change</th><th>Notes</th></tr></thead><tbody>
+  {% for ct in contacts %}<tr><td class="nowrap">{{ ct.at[:16].replace('T', ' ') }}</td><td>{{ ct.name }}</td><td>{{ ct.outcome }}</td><td>{{ ct.action }}</td><td>{{ ct.disputed_reason or '–' }}</td><td>{{ ct.notes }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No contacts yet.</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+</section>
+{% endblock %}

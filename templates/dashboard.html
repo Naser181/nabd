@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="eyebrow">Early alerts · before the due date</div>
+  <h1>Good to see you, {{ user.name.split()[0] }}</h1>
+  <p>{% if user.role == 'collector' %}Your customers. {% endif %}Nabd watches customers who are up to date and alerts you when their payment patterns change, so you can help before a payment is missed. Last scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
+  {% include "_pulse.html" %}
+</section>
+
+{% include "_overview.html" %}
+
+<ol class="flow" aria-label="How Nabd works">
+  <li><b>1. Detect</b><span>Payment pattern changes</span></li>
+  <li><b>2. Alert</b><span>Before the due date</span></li>
+  <li><b>3. Contact</b><span>Supportive call or SMS</span></li>
+  <li><b>4. Support</b><span>Agree a fitting plan</span></li>
+  <li><b>5. Stays current</b><span>No collections needed</span></li>
+</ol>
+
+<div class="tiles">
+  <div class="tile" tabindex="0" data-tip="Customers with no overdue payment on any product. Nabd checks every one of them daily."><b>{{ watched }}</b><span>Customers watched (nothing overdue)</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="Customers at High or Medium risk: the ones to contact before their next payment."><b>{{ alerts }}</b><span>Active alerts (High + Medium)</span></div>
+  {% if unpaid_n %}
+  <div class="tile t-high" tabindex="0" data-tip="Clients 0 days past due with an overdue amount on the sheet's REPORT_DATE: an instalment fell due and is unpaid. Call these first."><b>{{ '{:,}'.format(unpaid_n) }}</b><span>Instalments unpaid on REPORT_DATE (0 days)</span></div>
+  <div class="tile" tabindex="0" data-tip="OVERDUE_PRINCIPAL_LCY + OVERDUE_INT_COMM_LCY for those clients: the money at stake before it becomes 1 day late."><b>{{ '{:,.0f}'.format(unpaid_amount) }}</b><span>JOD unpaid on REPORT_DATE</span></div>
+  {% else %}
+  <div class="tile t-high" tabindex="0" data-tip="Unresolved alerts whose next payment is due within the urgent window (Settings, default 10 days). Work these first."><b>{{ urgent_count }}</b><span>Due within the urgent window</span></div>
+  <div class="tile" tabindex="0" data-tip="Total instalments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(at_risk) }}</b><span>JOD due in 30 days from alerted customers</span></div>
+  {% endif %}
+  <div class="tile muted-tile" tabindex="0" data-tip="Customers with a payment already overdue. Standard collections handles them, not Nabd."><b>{{ late }}</b><span>Already late: in standard collections</span></div>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <h2>Work these first</h2>
+    <p class="small muted">Open alerts whose next payment falls inside the urgent window.</p>
+    <table>
+      <thead><tr><th>CUSTOMER_NO</th><th>Risk</th><th>Scenario</th><th>Due</th></tr></thead>
+      <tbody>
+      {% for r in urgent %}
+        <tr class="row-{{ r.tier|lower }}"><td><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a></td>
+          <td><span class="pill t-{{ r.tier|lower }}">{{ r.tier }}</span></td>
+          <td>{{ SCENARIOS[r.scenario].title if r.scenario else '–' }}</td>
+          <td class="nowrap">{{ due_in(r.days_left) }}<div class="small muted">{{ '{:,.0f}'.format(r.next_amount) }} JOD</div></td></tr>
+      {% else %}<tr><td colspan="4" class="muted">Nothing urgent right now.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <p><a href="{{ url_for('queue') }}">Open the full alert list →</a></p>
+  </section>
+
+  <section class="card">
+    <h2>Why customers were flagged</h2>
+    <table>
+      <thead><tr><th>Scenario</th><th class="num">Alerts</th></tr></thead>
+      <tbody>
+      {% for key, n in scen %}<tr><td>{{ SCENARIOS[key].title if key else 'Other' }}</td><td class="num">{{ n }}</td></tr>
+      {% else %}<tr><td colspan="2" class="muted">No alerts.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Alert progress</h2>
+    <table>
+      <thead><tr><th>Status</th><th class="num">Alerts</th></tr></thead>
+      <tbody>
+      {% for st in ['New', 'Follow up', 'Escalated', 'Plan agreed', 'Monitoring'] %}
+        <tr><td><span class="status s-{{ st|lower|replace(' ', '-') }}">{{ st }}</span></td><td class="num">{{ statuses.get(st, 0) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <h2 class="mt">Risk levels</h2>
+    <p>{% for t, n in tiers.items() %}<span class="pill t-{{ t|lower }}">{{ t }} {{ n }}</span> {% endfor %}</p>
+  </section>
+</div>
+{% include "_roi.html" %}
+{% endblock %}

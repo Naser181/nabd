@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{{ {'model': 'Model', 'audit': 'Audit log', 'eval': 'Eval Agent'}.get(tab, 'Settings') }}{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Settings sections">
+  {% if user.role != 'collector' %}
+  <a href="{{ url_for('settings') }}" class="{{ 'on' if not tab }}" data-tip="Risk thresholds, signal limits, scorecard weights and the Awn and Jev connections">Settings</a>
+  <a href="{{ url_for('settings', tab='model') }}" class="{{ 'on' if tab == 'model' }}" data-tip="How the ML model was trained, tested and how accurate it is">Model</a>
+  {% endif %}
+  <a href="{{ url_for('settings', tab='eval') }}" class="{{ 'on' if tab == 'eval' }}" data-tip="Second opinion on every risk decision, case brief and ML model: agree, review or disagree">Eval Agent</a>
+  {% if user.role == 'risk' %}<a href="{{ url_for('settings', tab='audit') }}" class="{{ 'on' if tab == 'audit' }}" data-tip="Every sign-in, view, contact, override and settings change">Audit</a>{% endif %}
+</nav>
+{% if tab == 'model' %}{% include "_model.html" %}{% elif tab == 'audit' %}{% include "_audit.html" %}{% elif tab == 'eval' %}{% include "_eval.html" %}{% else %}
+<div class="head">
+  <h1>Model settings</h1>
+  <p class="muted">Placeholders until the model build fits them on bank data. {% if user.role == 'risk' %}Changes are logged in the audit log and apply after re-scoring.{% else %}Only the credit risk team can change these.{% endif %}</p>
+</div>
+{% if user.role == 'risk' %}
+<section class="card jev-panel" id="awn" aria-labelledby="awn-title">
+  <div class="jev-head">
+    <h2 id="awn-title">Awn connection <span class="muted small">AI agents · call centre</span></h2>
+    {% if awn_mode == 'live' %}<span class="status v-agree">Connected · {{ awn_url }} · key {{ awn_key }}</span>
+    {% else %}<span class="status v-review">Simulation mode</span>{% endif %}
+  </div>
+  <p class="small muted">With Awn connected, Nabd's daily run places real AI calls (<code>POST /v1/calls</code>) and sends real SMS (<code>POST /v1/messages</code>). Awn says it is the bank's virtual assistant, respects the contact limits and transfers to a colleague on request, distress, job loss or a dispute. The key is stored on this server only and never shown again. Confirm permitted calling hours and CBJ rules for automated calls before connecting.</p>
+  <div class="jev-forms">
+    <form method="post" action="{{ url_for('awn_settings') }}" class="jev-key" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="save">
+      <label>API address <input name="url" type="url" placeholder="https://awn.example.internal" value="{{ awn_url or '' }}" required></label>
+      <label>API key <input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Awn API key" required></label>
+      <button>Connect Awn</button>
+    </form>
+    {% if awn_mode == 'live' %}
+    <form method="post" action="{{ url_for('awn_settings') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="clear">
+      <button class="link">Disconnect (back to simulation)</button>
+    </form>{% endif %}
+  </div>
+</section>
+
+<section class="card jev-panel" id="jev" aria-labelledby="jev-title">
+  <div class="jev-head">
+    <h2 id="jev-title">Jev connection <span class="muted small">typesafe.ai · System One</span></h2>
+    {% if jev_on %}<span class="status v-agree">Connected · key {{ jev_masked }} ({{ 'server environment' if jev_source == 'environment' else 'saved in Nabd' }})</span>
+    {% else %}<span class="status">Not connected</span>{% endif %}
+  </div>
+  <p class="small muted">Get a key at console.typesafe.ai/keys. It is stored on this server only (instance folder), never shown again, never written to the database or the audit log. Calls send anonymised ratios and signal names only. Do not use Jev on real customers until the bank, privacy and CBJ approve.</p>
+  <div class="jev-forms">
+    <form method="post" action="{{ url_for('jev_connection') }}" class="jev-key" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="save">
+      <label>{{ 'Replace API key' if jev_source == 'saved' else 'API key' }}
+        <input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Jev API key" required></label>
+      <button>Save key</button>
+    </form>
+    <form method="post" action="{{ url_for('jev_connection') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="test">
+      <button class="secondary" {{ 'disabled' if not jev_on }}>Test connection</button>
+    </form>
+    {% if jev_source == 'saved' %}
+    <form method="post" action="{{ url_for('jev_connection') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="clear">
+      <button class="link">Remove saved key</button>
+    </form>{% endif %}
+  </div>
+  {% if jev_test %}
+  <div class="jev-result {{ 'ok' if jev_test.ok else 'fail' }}" role="status">
+    {% if jev_test.ok %}
+      <b>Jev answered in {{ jev_test.ms }} ms.</b> Test case (made up, level High): Jev says the level is
+      <b>{{ (jev_test.verdict or 'no answer')|replace('_', ' ') }}</b>{% if jev_test.confidence is not none %} ({{ '%.0f'|format(jev_test.confidence * 100) }}% confidence){% endif %},
+      risk score {{ '%.1f'|format(jev_test.risk_score) if jev_test.risk_score is not none else '–' }} of 4.
+      The <a href="{{ url_for('settings', tab='eval') }}">Eval Agent</a> can now ask Jev about any customer.
+    {% else %}
+      <b>Test failed.</b> {{ jev_test.error }}
+    {% endif %}
+  </div>{% endif %}
+</section>
+{% endif %}
+
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid">
+  {% for grp, rows in groups.items() %}
+    <section class="card">
+      <h2>{{ grp }}</h2>
+      {% for r in rows %}
+      <label class="row">{{ r.label }}
+        <input name="{{ r.key }}" value="{{ r.value|round(3) }}" inputmode="decimal" {{ 'readonly' if user.role != 'risk' }}></label>
+      {% endfor %}
+    </section>
+  {% endfor %}
+  </div>
+  {% if user.role == 'risk' %}<button>Save settings</button>{% endif %}
+</form>
+{% if user.role == 'risk' %}
+<form method="post" action="{{ url_for('rescore') }}" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="secondary">Re-score all customers now</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}
