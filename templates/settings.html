@@ -1,19 +1,46 @@
 {% extends "base.html" %}
-{% block title %}{{ {'model': 'Model', 'audit': 'Audit log', 'eval': 'Eval Agent'}.get(tab, 'Settings') }}{% endblock %}
+{% block title %}{{ t({'model': 'Model', 'audit': 'Audit log', 'eval': 'Eval Agent', 'appearance': 'Appearance'}.get(tab, 'Settings')) }}{% endblock %}
+{% block head %}{% if job and job.running %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
 {% block content %}
-<nav class="tabs" aria-label="Settings sections">
+<nav class="tabs" aria-label="{{ t('Settings sections') }}">
   {% if user.role != 'collector' %}
-  <a href="{{ url_for('settings') }}" class="{{ 'on' if not tab }}" data-tip="Risk thresholds, signal limits, scorecard weights and the Awn and Jev connections">Settings</a>
-  <a href="{{ url_for('settings', tab='model') }}" class="{{ 'on' if tab == 'model' }}" data-tip="How the ML model was trained, tested and how accurate it is">Model</a>
+  <a href="{{ url_for('settings') }}" class="{{ 'on' if not tab }}" data-tip="{{ t('Risk thresholds, signal limits, scorecard weights and the Awn and Jev connections') }}">{{ t('Settings') }}</a>
+  <a href="{{ url_for('settings', tab='model') }}" class="{{ 'on' if tab == 'model' }}" data-tip="{{ t('How the ML model was trained, tested and how accurate it is') }}">{{ t('Model') }}</a>
   {% endif %}
-  <a href="{{ url_for('settings', tab='eval') }}" class="{{ 'on' if tab == 'eval' }}" data-tip="Second opinion on every risk decision, case brief and ML model: agree, review or disagree">Eval Agent</a>
-  {% if user.role == 'risk' %}<a href="{{ url_for('settings', tab='audit') }}" class="{{ 'on' if tab == 'audit' }}" data-tip="Every sign-in, view, contact, override and settings change">Audit</a>{% endif %}
+  <a href="{{ url_for('settings', tab='eval') }}" class="{{ 'on' if tab == 'eval' }}" data-tip="{{ t('Second opinion on every risk decision and ML model: agree, review or disagree') }}">{{ t('Eval Agent') }}</a>
+  {% if user.role == 'risk' %}<a href="{{ url_for('settings', tab='audit') }}" class="{{ 'on' if tab == 'audit' }}" data-tip="{{ t('Every sign-in, view, contact, override and settings change') }}">{{ t('Audit') }}</a>{% endif %}
+  <a href="{{ url_for('settings', tab='appearance') }}" class="{{ 'on' if tab == 'appearance' }}" data-tip="{{ t('Light or dark screen, saved for your account') }}">{{ t('Appearance') }}</a>
 </nav>
-{% if tab == 'model' %}{% include "_model.html" %}{% elif tab == 'audit' %}{% include "_audit.html" %}{% elif tab == 'eval' %}{% include "_eval.html" %}{% else %}
+{% if tab == 'model' %}{% include "_model.html" %}{% elif tab == 'audit' %}{% include "_audit.html" %}{% elif tab == 'eval' %}{% include "_eval.html" %}{% elif tab == 'appearance' %}{% include "_appearance.html" %}{% else %}
 <div class="head">
-  <h1>Model settings</h1>
+  <h1>{{ t('Model settings') }}</h1>
   <p class="muted">Placeholders until the model build fits them on bank data. {% if user.role == 'risk' %}Changes are logged in the audit log and apply after re-scoring.{% else %}Only the credit risk team can change these.{% endif %}</p>
 </div>
+
+<section class="card import-card" id="import" aria-labelledby="import-title">
+  <div class="jev-head">
+    <h2 id="import-title" tabindex="0" data-tip="Each month's Retail DATA sheet builds Nabd's history: risk moves, real outcomes and better models">Monthly Retail DATA upload</h2>
+    {% if job.running %}<span class="status v-review">Importing · {{ job.step }}</span>
+    {% elif job.error %}<span class="status v-disagree">Import failed</span>
+    {% elif job.done %}<span class="status v-agree">Imported</span>{% endif %}
+  </div>
+  {% if job.running %}<p class="small">Started by {{ job.by }}. This page refreshes on its own; the rest of Nabd stays usable and shows last month's data until the import finishes.</p>
+  {% elif job.error %}<p class="small due-urgent">{{ job.error }} Last month's data is unchanged.</p>
+  {% elif job.done %}<p class="small">{{ job.done }}</p>{% endif %}
+  <p class="small muted">Upload each month's sheet (the same columns as today, saved as CSV). Nabd adds the new REPORT_DATE, retrains both models, re-scores every client and keeps contact history, overrides and collector assignments. Each alert then shows how its risk moved since the previous sheet. Re-uploading a REPORT_DATE replaces it.</p>
+  {% if user.role == 'risk' %}
+  <form method="post" action="{{ url_for('import_sheet') }}" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Retail DATA sheet (.csv) <input type="file" name="sheet" accept=".csv,text/csv" required {{ 'disabled' if job.running }}></label>
+    <button {{ 'disabled' if job.running }}>{{ t('Upload and import') }}</button>
+  </form>
+  {% endif %}
+  {% if sheets %}
+  <table class="small"><thead><tr><th>REPORT_DATE imported</th><th class="num">Rows</th></tr></thead>
+    <tbody>{% for d, n in sheets|reverse %}<tr><td>{{ d }}{% if loop.first %} <span class="badge">In use</span>{% endif %}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="small muted">No sheet imported yet: Nabd is showing synthetic demo customers.</p>{% endif %}
+</section>
+
 {% if user.role == 'risk' %}
 <section class="card jev-panel" id="awn" aria-labelledby="awn-title">
   <div class="jev-head">
@@ -28,13 +55,13 @@
       <input type="hidden" name="action" value="save">
       <label>API address <input name="url" type="url" placeholder="https://awn.example.internal" value="{{ awn_url or '' }}" required></label>
       <label>API key <input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Awn API key" required></label>
-      <button>Connect Awn</button>
+      <button>{{ t('Connect Awn') }}</button>
     </form>
     {% if awn_mode == 'live' %}
     <form method="post" action="{{ url_for('awn_settings') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="clear">
-      <button class="link">Disconnect (back to simulation)</button>
+      <button class="link">{{ t('Disconnect (back to simulation)') }}</button>
     </form>{% endif %}
   </div>
 </section>
@@ -52,18 +79,18 @@
       <input type="hidden" name="action" value="save">
       <label>{{ 'Replace API key' if jev_source == 'saved' else 'API key' }}
         <input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Jev API key" required></label>
-      <button>Save key</button>
+      <button>{{ t('Save key') }}</button>
     </form>
     <form method="post" action="{{ url_for('jev_connection') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="test">
-      <button class="secondary" {{ 'disabled' if not jev_on }}>Test connection</button>
+      <button class="secondary" {{ 'disabled' if not jev_on }}>{{ t('Test connection') }}</button>
     </form>
     {% if jev_source == 'saved' %}
     <form method="post" action="{{ url_for('jev_connection') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="clear">
-      <button class="link">Remove saved key</button>
+      <button class="link">{{ t('Remove saved key') }}</button>
     </form>{% endif %}
   </div>
   {% if jev_test %}
@@ -80,12 +107,68 @@
 </section>
 {% endif %}
 
+<section class="card digest-card" id="digest" aria-labelledby="digest-title">
+  <div class="jev-head">
+    <h2 id="digest-title" tabindex="0" data-tip="A short summary each morning: new High alerts, unpaid on the report date, top branches, paid and plans agreed">{{ t('Daily digest') }} <span class="muted small">{{ t('email or Microsoft Teams') }}</span></h2>
+    {% if dg.on and dg_ready %}<span class="status v-agree">{{ t('On') }} · {{ 'Teams' if dg.method == 'teams' else 'email' }}</span>
+    {% elif dg_ready %}<span class="status v-review">{{ t('Configured, off') }}</span>
+    {% else %}<span class="status">{{ t('Off') }}</span>{% endif %}
+  </div>
+  <p class="small muted">Off by default. When on, <code>flask --app app digest</code> (scheduled with Windows Task Scheduler) sends it each day; otherwise it only prints it. Saved passwords and webhook URLs stay on this server and are never shown again.</p>
+  <div class="jev-forms">
+    <a class="button secondary" href="{{ url_for('settings', preview='digest') }}#digest" data-tip="{{ t('Show today\'s digest here, without sending anything') }}">{{ t('Preview') }}</a>
+    {% if user.role == 'risk' %}
+    <form method="post" action="{{ url_for('digest_settings') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="test">
+      <button class="secondary" {{ 'disabled' if not dg_ready }} data-tip="{{ t('Send the digest once now to check the delivery') }}">{{ t('Send test') }}</button>
+    </form>
+    {% if dg_ready %}<form method="post" action="{{ url_for('digest_settings') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="clear">
+      <button class="link" data-tip="{{ t('Delete the saved delivery settings') }}">{{ t('Remove delivery') }}</button>
+    </form>{% endif %}
+    {% endif %}
+  </div>
+  {% if dg_preview %}<div class="digest-preview" role="region" aria-label="{{ t('Digest preview') }}">{{ dg_preview.html }}</div>{% endif %}
+  {% if user.role == 'risk' %}
+  <form method="post" action="{{ url_for('digest_settings') }}" class="digest-form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="save">
+    <label class="choice-line" data-tip="{{ t('Send the digest each day when the scheduled command runs') }}"><input type="checkbox" name="on" value="1" {{ 'checked' if dg.on }}> {{ t('Send the daily digest') }}</label>
+    <fieldset>
+      <legend>{{ t('Delivery') }}</legend>
+      <label class="choice-line"><input type="radio" name="method" value="smtp" {{ 'checked' if dg.method != 'teams' }}> {{ t('Email (SMTP)') }}</label>
+      <label class="choice-line"><input type="radio" name="method" value="teams" {{ 'checked' if dg.method == 'teams' }}> {{ t('Microsoft Teams webhook') }}</label>
+    </fieldset>
+    <div class="grid">
+      <div>
+        <label>{{ t('SMTP server') }} <input name="host" value="{{ dg.host or '' }}" placeholder="smtp.bank.local" spellcheck="false"></label>
+        <label>{{ t('Port') }} <input name="port" value="{{ dg.port or 587 }}" inputmode="numeric"></label>
+        <label class="choice-line"><input type="checkbox" name="starttls" value="1" {{ 'checked' if dg.starttls or not dg.method }}> STARTTLS</label>
+        <label>{{ t('Username') }} <input name="username" value="{{ dg.username or '' }}" spellcheck="false"></label>
+        <label>{{ t('Password') }} <input name="password" type="password" autocomplete="new-password" placeholder="{{ t('Saved: leave blank to keep it') if dg.password_set else '' }}"></label>
+      </div>
+      <div>
+        <label>{{ t('From') }} <input name="sender" type="email" value="{{ dg.sender or '' }}" placeholder="nabd@bank.local"></label>
+        <label>{{ t('To (comma-separated)') }} <input name="to" value="{{ (dg.to or [])|join(', ') }}" placeholder="lead@bank.local, risk@bank.local"></label>
+        <label>{{ t('Teams incoming-webhook URL') }} <input name="webhook" type="url" placeholder="{{ (t('Saved') ~ ': ' ~ dg.webhook_masked ~ ' · ' ~ t('leave blank to keep it')) if dg.webhook_masked else 'https://…' }}" spellcheck="false"></label>
+        <label>{{ t('Nabd address for the "Open Nabd" link') }} <input name="link" type="url" value="{{ dg.link or '' }}" placeholder="https://nabd.bank.local/"></label>
+      </div>
+    </div>
+    <button data-tip="{{ t('Save the delivery settings (checked before saving)') }}">{{ t('Save digest settings') }}</button>
+  </form>
+  {% else %}
+  <p class="small">{{ 'Delivery: ' ~ ('Teams ' ~ dg.webhook_masked if dg.method == 'teams' else 'email to ' ~ (dg.to or [])|join(', ')) if dg_ready else 'No delivery configured.' }} Only the credit risk team can change it.</p>
+  {% endif %}
+</section>
+
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="grid">
   {% for grp, rows in groups.items() %}
     <section class="card">
-      <h2>{{ grp }}</h2>
+      <h2>{{ t(grp) }}</h2>
       {% for r in rows %}
       <label class="row">{{ r.label }}
         <input name="{{ r.key }}" value="{{ r.value|round(3) }}" inputmode="decimal" {{ 'readonly' if user.role != 'risk' }}></label>
@@ -93,12 +176,12 @@
     </section>
   {% endfor %}
   </div>
-  {% if user.role == 'risk' %}<button>Save settings</button>{% endif %}
+  {% if user.role == 'risk' %}<button>{{ t('Save settings') }}</button>{% endif %}
 </form>
 {% if user.role == 'risk' %}
 <form method="post" action="{{ url_for('rescore') }}" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <button class="secondary">Re-score all customers now</button>
+  <button class="secondary">{{ t('Re-score all customers now') }}</button>
 </form>
 {% endif %}
 {% endif %}

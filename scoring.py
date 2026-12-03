@@ -7,6 +7,8 @@ Pure functions, no database access, so the logic can be tested and validated on 
 All weights and thresholds come from `settings` (editable by the credit risk team).
 Default values are ILLUSTRATIVE PLACEHOLDERS until the model build fits them on bank data.
 """
+import hashlib
+import json
 import math
 from datetime import date, timedelta
 
@@ -138,6 +140,7 @@ CONTACT_RULES = [
 
 # Alert status, derived from the latest contact outcome.
 STATUS_BY_OUTCOME = {
+    "Paid - resolved": "Resolved",
     "Reached - plan agreed": "Plan agreed",
     "Reached - will pay on time": "Monitoring",
     "Reached - declined support": "Monitoring",
@@ -186,16 +189,30 @@ DEFAULTS = {
     "roi_platform_month": (1500, "Platform running cost per month (JOD)", "ROI assumptions"),
     "roi_build_cost": (30000, "One-off build cost (JOD)", "ROI assumptions"),
     "roi_build_months": (36, "Months over which the build cost is spread", "ROI assumptions"),
+    "roi_confirmed": (0, "Finance has confirmed the ROI assumptions (1 = yes: show the ROI on the Dashboard)", "ROI assumptions"),
     "awn_days_before": (1, "Awn acts N days before the instalment date", "Awn (AI agent)"),
     "awn_call_tiers": (1, "Awn calls: 1 = High risk only, 2 = High and Medium", "Awn (AI agent)"),
     "awn_sms_no_funds": (1, "Kind SMS reminder when the balance can't cover the instalment (1 = on, 0 = off)", "Awn (AI agent)"),
+    "control_on": (0, "Control group: hold back a stable random share of alerted clients from any contact (1 = on, 0 = off)", "Control group"),
+    "control_share": (0.05, "Control group share of alerted clients (0 to 0.5)", "Control group"),
+    "promise_days": (7, "Promise to pay with no date given: check the payment after N days", "Follow-up"),
+    "retry_days": (2, "No answer: call again after N days", "Follow-up"),
 }
+CONTROL_SALT = "nabd-control-2025"  # fixed: changing it reshuffles every client between the groups
 _W = {"INC1": 2.0, "INC5": 1.2, "INC2": 1.0, "INC4": 0.8, "BAL1": 0.9, "PAY1": 1.0, "PAY2": 1.2, "PAY3": 1.1,
       "CRD1": 0.7, "CRD2": 0.8, "CRD3": 0.6, "OD1": 0.7, "CCP1": 0.8, "CCP2": 0.9, "RC1": 1.5,
       "STM1": 0.9, "STM2": 0.8, "STM3": 0.5, "STM4": 0.6,
       # From the sheet: log-odds of early arrears measured on the 31/12/2025 Retail DATA (OVD1: due and unpaid)
       "OVD1": 2.5, "MAT1": 1.6, "WCH1": 1.4}
 DEFAULTS.update({"w_" + c: (w, f"{c} weight: {SIGNALS[c][0]}", "Scorecard weights") for c, w in _W.items()})
+
+
+def in_control(customer_no, s):
+    """Control group: a stable share of clients, by a hash of CUSTOMER_NO + a fixed salt (same group every month)."""
+    if not s.get("control_on"):
+        return False
+    h = int(hashlib.sha256(f"{CONTROL_SALT}:{customer_no}".encode()).hexdigest()[:8], 16) / 0x100000000
+    return h < s.get("control_share", 0)
 
 
 def default_settings():
@@ -396,6 +413,25 @@ def suggested_action(tier, scenario):
 
 def status_for(last_outcome):
     return STATUS_BY_OUTCOME.get(last_outcome, "New") if last_outcome else "New"
+
+
+def summary(row):
+    """One line for staff, built only from a stored `scores` row: tier, probability, top AI and rule reasons, unpaid amount.
+
+    Never invents anything and never says the client is late: they are up to date. The Retail DATA model has no time window.
+    """
+    head = f"{row['override_tier'] or row['tier']} risk, {row['probability']:.0%} chance of slipping behind" + \
+        ("" if "Retail DATA" in (row["model"] or "") else " in the next 60 days")
+    unpaid = not row["next_due"] and (row["next_amount"] or 0) > 0
+    drivers = [f"{a['input']} ({a['value']})" for a in json.loads(row["ai_reasons"] or "[]")[:2]] + \
+        [SIGNALS[c][1] for c in json.loads(row["codes"] or "[]") if not (unpaid and c == "OVD1")][:2]  # OVD1: said below
+    if drivers:
+        head += ": driven by " + (", ".join(drivers[:-1]) + " and " if len(drivers) > 1 else "") + drivers[-1]
+    elif not unpaid:
+        head += ": no single signal; the model sees a risky overall pattern"
+    if unpaid:
+        head += f"; instalment of {row['next_amount']:,.0f} JOD unpaid on the report date"
+    return head + "."
 
 
 def priority_key(row, today):

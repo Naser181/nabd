@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS customers (
     BRANCH_NAME TEXT,
     CIF_STATUS TEXT,                     -- NORM / WACH / SUBS / DOUB / LOSS / WROF
     CUSTOMER_DORMANT TEXT,               -- Y / N
-    mobile TEXT
+    mobile TEXT,
+    mobile_demo INTEGER NOT NULL DEFAULT 0  -- 1: a generated 070 demo number (070 is not issued in Jordan), never dialled live
 );
 
 -- Deposit accounts and debit cards (loans, overdrafts and credit cards live in `products`).
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS scores (
     scenario TEXT,                       -- behaviour scenario key (scoring.SCENARIOS)
     scenario_probs TEXT,                 -- JSON {scenario: probability it shows within 60 days}, from the scenario models
     ai_reasons TEXT,                     -- JSON [{input, value, pts}]: why the AI model rates this client so (retail.explain)
+    report_date TEXT,                    -- the Retail DATA REPORT_DATE this score belongs to; prev_tier = the previous sheet's
     next_due TEXT,
     next_amount REAL,
     override_tier TEXT,
@@ -153,34 +155,6 @@ CREATE TABLE IF NOT EXISTS jev_reviews (
     error TEXT
 );
 
-CREATE TABLE IF NOT EXISTS briefs (
-    id INTEGER PRIMARY KEY,
-    CUSTOMER_NO TEXT NOT NULL REFERENCES customers(CUSTOMER_NO),
-    at TEXT NOT NULL,
-    generator TEXT NOT NULL,             -- which language model (or template) wrote it
-    text TEXT NOT NULL,
-    facts TEXT NOT NULL,                 -- JSON: the only facts the model was given
-    ms INTEGER,
-    score INTEGER,                       -- Eval Agent accuracy check of the brief shown, 0-100
-    verdict TEXT,                        -- Accurate / Needs review / Inaccurate
-    issues TEXT,                         -- JSON list
-    first_score INTEGER,                 -- the model's FIRST draft, before any rewrite (honest rate)
-    first_verdict TEXT,
-    attempts INTEGER,                    -- model drafts written: 1, or 2 when a rewrite was needed
-    replaced INTEGER NOT NULL DEFAULT 0  -- 1 when the drafts failed and the template brief was shown instead
-);
-
--- Human spot-check: team leads and credit risk rate a random sample of briefs (the real accuracy measure).
-CREATE TABLE IF NOT EXISTS brief_reviews (
-    id INTEGER PRIMARY KEY,
-    brief_id INTEGER NOT NULL REFERENCES briefs(id),
-    user_id INTEGER NOT NULL REFERENCES users(id),
-    at TEXT NOT NULL,
-    correct TEXT NOT NULL CHECK (correct IN ('yes', 'partly', 'no')),
-    useful INTEGER NOT NULL,             -- 1 = useful for the call, 0 = not
-    note TEXT
-);
-
 -- Action Log: every action Nabd takes through Awn (AI calls, SMS reminders, hand-offs to people).
 CREATE TABLE IF NOT EXISTS action_log (
     id INTEGER PRIMARY KEY,
@@ -204,6 +178,23 @@ CREATE TABLE IF NOT EXISTS action_log (
     handled_note TEXT
 );
 
+-- Follow-up tasks: every commitment or next step from a contact outcome, until it is kept, broken or done.
+CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY,
+    CUSTOMER_NO TEXT NOT NULL REFERENCES customers(CUSTOMER_NO),
+    kind TEXT NOT NULL CHECK (kind IN ('promise', 'retry', 'plan_check', 'escalation', 'awn_handoff')),
+    due_date TEXT NOT NULL,              -- YYYY-MM-DD
+    created_at TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id),
+    source_type TEXT,                    -- contact / action (Awn's action_log)
+    source_id INTEGER,                   -- contacts.id or action_log.id
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    result TEXT,                         -- kept / broken / on_track / confirmed / resolved / done / contacted / superseded
+    closed_at TEXT,
+    closed_by INTEGER REFERENCES users(id),  -- NULL: closed by the monthly sheet
+    note TEXT
+);
+
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
     at TEXT NOT NULL,
@@ -217,6 +208,6 @@ CREATE INDEX IF NOT EXISTS products_customer ON products (CUSTOMER_NO);
 CREATE INDEX IF NOT EXISTS accounts_customer ON accounts (CUSTOMER_NO);
 CREATE INDEX IF NOT EXISTS contacts_customer ON contacts (CUSTOMER_NO);
 CREATE INDEX IF NOT EXISTS score_history_customer ON score_history (CUSTOMER_NO);
-CREATE INDEX IF NOT EXISTS briefs_customer ON briefs (CUSTOMER_NO);
 CREATE INDEX IF NOT EXISTS action_log_customer ON action_log (CUSTOMER_NO);
 CREATE INDEX IF NOT EXISTS customers_collector ON customers (assigned_to);
+CREATE INDEX IF NOT EXISTS followups_customer ON followups (CUSTOMER_NO, status);

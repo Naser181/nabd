@@ -1,15 +1,12 @@
-{% extends "base.html" %}
-{% block title %}Action Log{% endblock %}
-{% block content %}
+{# Follow-up -> Awn calls (simulated): formerly the Action Log page. #}
 {% set OUT = {"promise_to_pay": "Promise to pay", "plan_agreed": "Plan agreed", "transferred": "Transferred to a person",
               "declined": "Declined support", "no_answer": "No answer", "sent": "Reminder sent", "failed": "Failed"} %}
 {% set OUT_CLS = {"promise_to_pay": "v-agree", "plan_agreed": "v-agree", "transferred": "v-disagree", "declined": "v-review",
                   "no_answer": "v-review", "sent": "v-agree", "failed": "v-disagree"} %}
-<section class="hero">
-  <div class="eyebrow">Action Log · Nabd + Awn</div>
-  <h1>What we did, and what customers told us</h1>
-  <p>The day before an instalment is due, Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history.</p>
-  {% include "_pulse.html" %}
+<section class="card awn-intro" tabindex="0" data-tip="{{ t('Every call and SMS by Awn, what customers said, and the solutions given') }}">
+  <div class="eyebrow">{{ t('Awn calls (simulated)') }} · Nabd + Awn</div>
+  <h2>{{ t('What we did, and what customers told us') }}</h2>
+  <p>The day before an instalment is due (or on the report date when an instalment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
 </section>
 
 {% if mode == 'simulation' %}
@@ -26,23 +23,20 @@
 
 {% if user.role in ('lead', 'risk') %}
 <section class="card awn-run">
-  <h2>Run Awn now</h2>
+  <h2>{{ t('Run Awn now') }}</h2>
   <p class="small muted">Awn runs automatically each day after scoring (<code>flask --app app awn-run</code>). It skips customers at the contact limit, with a plan agreed, with an inactive file, or already contacted for this instalment.</p>
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in {{ days_before }} day{{ 's' if days_before != 1 }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
     <label class="choice-line"><input type="radio" name="window" value="week"> Demo: due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
-    <button>Run Awn{{ ' (simulation)' if mode == 'simulation' }}</button>
+    <button>{{ t('Run Awn') }}{{ ' (' ~ t('simulation') ~ ')' if mode == 'simulation' }}</button>
   </form>
 </section>
 {% endif %}
 
-<nav class="tabs" aria-label="Filter">
-  <a href="?show=all" class="{{ 'on' if show == 'all' }}">All</a>
-  <a href="?show=calls" class="{{ 'on' if show == 'calls' }}">AI calls</a>
-  <a href="?show=sms" class="{{ 'on' if show == 'sms' }}">SMS reminders</a>
-  <a href="?show=awaiting" class="{{ 'on' if show == 'awaiting' }}">Awaiting a colleague ({{ stats.awaiting }})</a>
-  <a href="?show=human" class="{{ 'on' if show == 'human' }}">All hand-offs</a>
+<nav class="tabs" aria-label="{{ t('Filter') }}">
+  {% for key, label in (('all', 'All'), ('calls', 'AI calls'), ('sms', 'SMS reminders'), ('awaiting', 'Awaiting a colleague'), ('human', 'All hand-offs')) %}
+  <a href="{{ url_for('followups_page', tab='awn', show=key, **keep) }}" class="{{ 'on' if show == key }}">{{ t(label) }}{% if key == 'awaiting' %} ({{ stats.awaiting }}){% endif %}</a>{% endfor %}
 </nav>
 
 <div class="scroll card">
@@ -66,7 +60,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <select name="outcome" aria-label="Call-back outcome">{% for o in outcomes %}<option>{{ o }}</option>{% endfor %}</select>
         <input name="note" maxlength="500" placeholder="What was agreed" aria-label="Note">
-        <button class="secondary">Mark handled</button>
+        <button class="secondary">{{ t('Mark handled') }}</button>
       </form>
       {% elif a.status == 'Handled' %}{{ a.handled_note or 'Handled' }}{% else %}{{ a.next_step }}{% endif %}</td>
   </tr>
@@ -76,4 +70,3 @@
   </tbody>
 </table>
 </div>
-{% endblock %}

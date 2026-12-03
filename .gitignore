@@ -15,3 +15,6 @@ demo_users.txt
 __pycache__/
 *.pyc
 .claude/
+
+# Bank al Etihad logo artwork: a trademark; keep it out of the public repository
+static/brand/

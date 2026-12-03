@@ -25,7 +25,7 @@
   <div class="tile" tabindex="0" data-tip="Financed clients (overdrawn current accounts excluded) whose START_DATE is within 12 months of the report date."><b>{{ '{:,}'.format(nl.n) }}</b><span>new clients in the last 12 months</span></div>
   <div class="tile t-high" tabindex="0" data-tip="Each new client's chance of being 30+ days past due once their financing has run 1–4 years, added up."><b>{{ '{:,.0f}'.format(nl.expected) }}</b><span>expected to fall 30+ days behind ({{ '%.1f'|format(nl.rate * 100) }}%)</span></div>
   <div class="tile" tabindex="0" data-tip="Each new client's chance × AMOUNT_DISBURSED_LCY, added up: new financing exposed to clients expected to fall behind."><b>{{ '{:,.0f}'.format(nl.at_risk) }}</b><span>JOD of new financing at risk</span></div>
-  <div class="tile t-watch" tabindex="0" data-tip="Tested on clients who started in {{ m.test_year }}, a year the model never saw. 0.5 is a coin toss, 1.0 perfect. Benchmark: judging a client by their GL product line's past 30+ rate."><b>{{ '%.2f'|format(t.auc) }}</b><span>accuracy (AUC) on {{ m.test_year }} starts; product-line benchmark {{ '%.2f'|format(t.benchmark_auc) }}</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="Tested on clients who started in {{ m.test_year }}, 12 months the model never saw. 0.5 is a coin toss, 1.0 perfect. Benchmark: judging a client by their GL product line's past 30+ rate."><b>{{ '%.2f'|format(t.auc) }}</b><span>accuracy (AUC) on {{ m.test_year }} starts; product-line benchmark {{ '%.2f'|format(t.benchmark_auc) }}</span></div>
 </div>
 
 <div class="grid exec-top">
@@ -173,9 +173,9 @@
 
 <details class="card roi-method"><summary>How the model was built and checked</summary>
   <ol>
-    <li><b>Learns from:</b> {{ '{:,}'.format(m.rows) }} financed clients who started {{ m.train_years[0] }}–{{ m.test_year }} (12–48 months before {{ m.report_date }}); {{ '{:,}'.format(m.events) }} ({{ '%.1f'|format(m.base_rate * 100) }}%) were 30+ days past due (NUMBER_OF_DUEDAY ≥ 30). Overdrawn current accounts are left out: they have no instalments.</li>
+    <li><b>Learns from:</b> {{ '{:,}'.format(m.rows) }} financed clients who started {{ m.train_years[0] }}–{{ (m.test_year|string).split('–')[-1] }} (12–48 months before {{ m.report_date }}); {{ '{:,}'.format(m.events) }} ({{ '%.1f'|format(m.base_rate * 100) }}%) were 30+ days past due (NUMBER_OF_DUEDAY ≥ 30). Overdrawn current accounts are left out: they have no instalments.</li>
     <li><b>Inputs</b>, all known when financing starts: {{ m.features|join(', ') }}. Not used: names, RM, balances, overdue amounts, CIF_STATUS, ACC_STATUS (they describe the outcome), GENDER, NATIONALITY, CORPORATE_GENDER.</li>
-    <li><b>Test:</b> trained on {{ m.train_years[0] }}–{{ m.train_years[1] }} starts, tested on {{ m.test_year }} starts: AUC {{ '%.3f'|format(t.auc) }} (benchmark {{ '%.3f'|format(t.benchmark_auc) }}), Brier {{ '%.3f'|format(t.brier) }}. Deployed: <b>{{ m.winner or 'Gradient boosting' }}</b>, calibrated (isotonic), then refit on all {{ m.train_years[0] }}–{{ m.test_year }} starts.</li>
+    <li><b>Test:</b> trained on {{ m.train_years[0] }}–{{ m.train_years[1] }} starts, tested on {{ m.test_year }} starts: AUC {{ '%.3f'|format(t.auc) }} (benchmark {{ '%.3f'|format(t.benchmark_auc) }}), Brier {{ '%.3f'|format(t.brier) }}. Deployed: <b>{{ m.winner or 'Gradient boosting' }}</b>, calibrated (isotonic), then refit on all {{ m.train_years[0] }}–{{ (m.test_year|string).split('–')[-1] }} starts.</li>
     <li><b>Dates:</b> the sheet writes dates m/d/yyyy; where Excel had turned one into a serial number it swapped day and month, so Nabd swaps them back.</li>
   </ol>
   {% if m.candidates %}

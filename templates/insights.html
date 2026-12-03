@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Insights{% endblock %}
+{% block title %}{{ t('Insights') }}{% endblock %}
 {% macro table_view(title, rows, col1, col2) %}
 <details class="table-view"><summary>Show as table</summary>
   <table><caption class="sr-only">{{ title }}</caption>
@@ -24,15 +24,17 @@
 
 {% block content %}
 <section class="hero">
-  <div class="eyebrow">Insights · for management</div>
-  <h1>What Nabd is telling us</h1>
+  <div class="eyebrow">{{ t('Insights · for management') }}</div>
+  <h1>{{ t('What Nabd is telling us') }}</h1>
   <p>The strategic picture in one page: how much risk is building before the collection phase, what is driving it, how well the model targets it, and the decisions needed next. Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
   {% include "_pulse.html" %}
 </section>
 
+{% include "_filter.html" %}
 <nav class="tabs section-jump" aria-label="Insights sections">
-  <a href="#portfolio" data-tip="Clients who owe the bank today: risk building before collections, drivers, targeting">Portfolio</a>
-  <a href="#new-lenders" data-tip="Clients who started financing in the last 12 months, scored on what happened to past clients">New lenders</a>
+  <a href="#portfolio" data-tip="Clients who owe the bank today: risk building before collections, drivers, targeting">{{ t('Portfolio') }}</a>
+  <a href="#effect" data-tip="Contacted vs control group: what Nabd really changes">{{ t('Measured effect') }}</a>
+  <a href="#new-lenders" data-tip="Clients who started financing in the last 12 months, scored on what happened to past clients">{{ t('New lenders') }}</a>
 </nav>
 <span id="portfolio"></span>
 
@@ -55,6 +57,23 @@
     <ul>{% for title, why in d.decisions %}<li><b>{{ title }}.</b> {{ why }}</li>{% endfor %}</ul>
   </section>
 </div>
+
+<section class="card" id="health">
+  <h2 tabindex="0" data-tip="Formerly the Monitoring tab: tier mix, signals firing, contact outcomes, overrides and disputes">Portfolio health <span class="muted small">{{ '{:,}'.format(health.in_scope) }} watched</span></h2>
+  <p>{% for t_, n in health.tiers.items() %}<span class="pill t-{{ t_|lower }}">{{ t(t_) }} {{ '{:,}'.format(n) }}</span> {% endfor %}</p>
+  <div class="grid">
+    <div><h3>Signals firing <span class="muted small">top 5</span></h3>
+      <table class="small"><tbody>{% for code, n in health.signals %}<tr><td><span tabindex="0" data-tip="{{ SIGNALS[code][1] }}">{{ code }}</span> {{ SIGNALS[code][0] }}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>
+      {% else %}<tr><td class="muted">None</td></tr>{% endfor %}</tbody></table></div>
+    <div><h3>Contacts, last 30 days</h3>
+      <table class="small"><tbody>{% for o in health.outcomes %}<tr><td>{{ o.outcome }}</td><td class="num">{{ o.n }}</td></tr>
+      {% else %}<tr><td class="muted">No contacts yet.</td></tr>{% endfor %}</tbody></table></div>
+  </div>
+  <p class="small"><span tabindex="0" data-tip="Alerts where a collector or team lead changed the risk level, with a written reason. A rising rate means the model needs review."><b>{{ health.overrides }}</b> tier overrides</span>
+    · <span tabindex="0" data-tip="Contacts where a collector said a change shown was factually wrong. Frequent disputes point to a data quality problem in that source."><b>{{ health.disputes }}</b> signals disputed by collectors</span>
+    · <span tabindex="0" data-tip="{{ t('Promises kept ÷ (kept + broken), closed in the last 90 days') }}"><b>{{ '%.0f%%'|format(fu.kept_rate * 100) if fu.kept_rate is not none else '–' }}</b> {{ t('promise-kept rate') }} ({{ fu.kept }}/{{ fu.kept + fu.broken }})</span>
+    · <span tabindex="0" data-tip="{{ t('Plans confirmed by staff or up to date on the next monthly sheet, last 90 days; broken plans in brackets') }}"><b>{{ fu.plans_ok }}</b> {{ t('plans on track') }} ({{ fu.plans_broken }} {{ t('broken') }})</span></p>
+</section>
 
 <div class="grid charts">
   {% if d.charts.gain %}{% set c = d.charts.gain %}
@@ -142,6 +161,29 @@
   </section>
   {% endif %}
 </div>
+
+<section class="card effect-card" id="effect" aria-labelledby="effect-title">
+  <h2 id="effect-title" tabindex="0" data-tip="Clients High or Medium on the previous monthly sheet: did the ones Nabd contacted fall behind less than the control group nobody contacted?">{{ t('Measured effect (control group)') }}</h2>
+  {% if not effect.ready %}
+  <p class="note">{{ t('Needs control on and two monthly sheets.') }}
+    Now: control group {{ 'on' if effect.on else 'off (Settings → Control group)' }}, {{ effect.sheets }} monthly sheet{{ '' if effect.sheets == 1 else 's' }} imported.
+    Then this card compares the clients Nabd contacted with the control group on the next sheet.</p>
+  {% else %}
+  <div class="tiles">
+    <div class="tile" tabindex="0" data-tip="Contacted clients (High or Medium on the previous sheet) now past due on the latest sheet"><b>{{ '%.1f'|format(effect.contacted.rate * 100) if effect.contacted.rate is not none else '–' }}%</b><span>{{ t('Contacted: became past due') }} · {{ '{:,}'.format(effect.contacted.late) }} of {{ '{:,}'.format(effect.contacted.n) }}</span></div>
+    <div class="tile t-watch" tabindex="0" data-tip="Control-group clients (High or Medium on the previous sheet, never contacted) now past due on the latest sheet"><b>{{ '%.1f'|format(effect.control.rate * 100) if effect.control.rate is not none else '–' }}%</b><span>{{ t('Control: became past due') }} · {{ '{:,}'.format(effect.control.late) }} of {{ '{:,}'.format(effect.control.n) }}</span></div>
+    <div class="tile t-high" tabindex="0" data-tip="Control rate minus contacted rate, in percentage points: positive means fewer contacted clients fell behind"><b>{{ '%+.1f'|format(effect.diff * 100) if effect.diff is not none else '–' }}</b><span>{{ t('Difference (points)') }}</span></div>
+  </div>
+  {% if effect.small %}<p class="note small">Small sample: under 100 clients in a group. Read the difference as a first sign, not a result.</p>{% endif %}
+  <p class="small muted">The rest stayed up to date. Contacted: any contact logged in Nabd (staff or Awn), outside the control group. Control: the stable random share held back from every contact. Control clients contacted anyway, and clients nobody reached, are left out. Clients who paid off and left the sheet are not counted. Once each group has enough clients, these measured rates replace the ROI's assumed cure rates.</p>
+  {% endif %}
+</section>
+
+{% if keep %}<p class="note small">{{ t('Not filtered') }}: the ROI estimate and the New lenders section below cover the whole portfolio.</p>{% endif %}
+<details class="card roi-estimate">
+  <summary data-tip="Placeholder assumptions until Finance confirms them (Settings → ROI assumptions); then the ROI also shows on the Dashboard">Return on investment ({{ 'assumptions confirmed by Finance' if roi.confirmed else 'estimate: placeholder assumptions, not confirmed by Finance' }})</summary>
+  {% include "_roi.html" %}
+</details>
 
 <div class="section-divider" role="separator"></div>
 {% include "_new_lenders.html" %}

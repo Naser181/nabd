@@ -1,0 +1,19 @@
+{# Settings -> Appearance: every role; the choice is saved to the user's account. #}
+<div class="head">
+  <h1>{{ t('Appearance') }}</h1>
+  <p class="muted">{{ t('Choose how Nabd looks for you. Light is easier on the eyes during the working day; Dark suits low light. Your choice is saved to your account.') }}</p>
+</div>
+<section class="card" aria-labelledby="theme-title">
+  <h2 id="theme-title">{{ t('Screen') }}</h2>
+  <form method="post" action="{{ url_for('set_theme') }}" class="theme-pick">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for value, label, note in (('light', 'Light', 'Warm off-white page, white cards, dark text. The default.'), ('dark', 'Dark', 'Deep ink page and glass cards. For low light.')) %}
+    <label class="theme-option{{ ' on' if theme == value }}" data-tip="{{ t(note) }}">
+      <input type="radio" name="theme" value="{{ value }}" {{ 'checked' if theme == value }}>
+      <span class="theme-swatch sw-{{ value }}" aria-hidden="true"><i></i><i></i><i></i></span>
+      <b>{{ t(label) }}</b><span class="small muted">{{ t(note) }}</span>
+    </label>
+    {% endfor %}
+    <button>{{ t('Save') }}</button>
+  </form>
+</section>

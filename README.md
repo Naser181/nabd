@@ -6,6 +6,20 @@ Nabd watches retail customers who are **up to date**, spots changes in their pay
 
 ## The Retail DATA sheet on every tab
 
+**Monthly upload (Settings → Monthly Retail DATA upload, credit risk).** Upload each month's sheet as CSV. Nabd imports it in the background (about a minute; the page shows progress and the app stays usable), retrains both models and re-scores every client.
+
+- **What stays:** a monthly sheet updates clients in place. Contact history, overrides and collector assignments stay.
+- **Risk movement:** each alert shows its move since the previous sheet ("↑ from Medium", "↓ from High", "↓ back up to date").
+- **Clients who leave the sheet** (no longer owing) drop out of the scores.
+- **Re-uploading the same REPORT_DATE** replaces that month.
+- **Limits:** CSV only, up to 200 MB. The uploaded file is deleted after import. If the sheet is refused, last month's data stays in place. The command line `flask --app app import-retail <file.csv>` does the same.
+
+**One-click outcomes (Alerts, collectors and team leads).** Every alert has **Paid · Promised · Plan · No answer** buttons. One click logs the call, with the same contact limits and audit as the full form, and keeps you on the list.
+
+- **Paid** marks the alert Resolved and pauses it.
+- **Plan** pauses it as before.
+- These outcomes are the real results the models will learn from as months are added.
+
 `flask --app app import-retail "Retail DATA.csv"` takes about 45 seconds for 96,740 rows. It runs these steps in order:
 
 1. **Keeps the sheet verbatim** in `retail_accounts`.
@@ -57,7 +71,7 @@ Nothing is invented for real clients. Mobile numbers, instalment dates, salary a
 
 - The customer page says so, and Awn cannot call anyone (no phone numbers).
 - Jev is blocked for sheet clients.
-- Case briefs make no claim about a time window.
+- The one-line summary makes no claim about a time window.
 
 Importing each month's sheet builds the history that the behaviour signals (salary, cheques, cards) need.
 
@@ -91,7 +105,7 @@ cd C:\Users\HP\Documents\Nabd
 
 Demo logins are written once to `instance/demo_users.txt`. Fresh machine: Python 3.12, `python -m venv .venv`, then `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 
-Other jobs: `flask --app app train` (retrain and redeploy the model), `flask --app app score` (daily scoring after the overnight data load), `flask --app app add-user USERNAME "Full Name" collector|lead|risk`.
+Other jobs: `flask --app app train` (retrain and redeploy the model), `flask --app app score` (daily scoring after the overnight data load), `flask --app app digest` (daily digest: sends when on and configured, else prints), `flask --app app add-user USERNAME "Full Name" collector|lead|risk`.
 
 ## Pages
 
@@ -100,12 +114,13 @@ Other jobs: `flask --app app train` (retrain and redeploy the model), `flask --a
 | Dashboard | All | Customers watched, active alerts, urgent due dates, scenarios, alert progress |
 | Alerts | All (collectors: own customers) | Ranked list: risk level, scenario, what changed, next payment, status, next step |
 | Customer | All (collectors: own) | Risk gauge, model vs rule scorecard, Eval Agent verdict, playbook, history, contact log, override |
-| Settings → Eval Agent (`/settings?tab=eval`) | All (collectors: own; their Settings shows only this tab) | Second opinion on every decision, case brief and ML model: Agree / Review / Disagree, optional Jev check. `/eval` redirects here |
-| Monitoring / Settings | Lead, risk / risk edits | Tiers and signals, thresholds and weights |
+| Settings → Eval Agent (`/settings?tab=eval`) | All (collectors: own; their Settings shows only this tab) | Second opinion on every decision and ML model: Agree / Review / Disagree, optional Jev check. `/eval` redirects here |
+| Insights (`/insights`) | Lead, risk | Conclusions, charts, the **Portfolio health** card (tier mix, top signals, contacts in 30 days, overrides, disputes; the old `/monitoring` redirects to `/insights#health`), the ROI estimate (collapsed) and New lenders |
+| Settings | Lead, risk / risk edits | Thresholds, signal limits, weights, ROI assumptions; Re-score |
 | Settings → Audit (`/settings?tab=audit`) | Risk only | Every action logged (latest 300). The old `/audit` link redirects here |
 | Settings → Model (`/settings?tab=model`) | Lead, risk / risk retrains | Models compared on unseen months, calibration, what the model relies on, retrain. The old `/model` link redirects here |
 
-## Return on investment (`roi.py`, Dashboard for team leads and credit risk)
+## Return on investment (`roi.py`, Insights for team leads and credit risk)
 
 **ROI = (benefits − costs) ÷ costs, per month, as an estimate.**
 
@@ -115,12 +130,49 @@ Other jobs: `flask --app app train` (retrain and redeploy the model), `flask --a
 - **Costs** = AI calls, SMS and staff call-backs at unit cost + platform running cost + the build cost spread over its life.
 - **Shown:** ROI, net benefit a month, payback months, cost per prevented miss, a waterfall from benefits through each cost to the net, and a sensitivity view (cure rates halved / base / +25%, and operational savings only).
 - **Assumptions** live in Settings → ROI assumptions (credit risk). They are placeholders for Finance; the pilot's control group replaces the cure rates and turns the estimate into a measured ROI.
+- **Where:** Insights, in a collapsed section labelled as an estimate. The Dashboard shows it only once Finance has confirmed the assumptions: set `roi_confirmed` to 1 in Settings → ROI assumptions.
 
-## Action Log and Awn (`awn.py`)
+## Branch / RM filter and the call-list export (Alerts, Calendar, Insights)
 
-Awn is the bank's AI agents, linked to the call centre. Each day after scoring (`flask --app app awn-run`, or **Run Awn now** on the Action Log tab for leads and credit risk), Nabd:
+- **Filter bar:** Branch (`BRANCH_NAME`) and RM (`RM_DESC`) dropdowns, each with "All", as `?branch=` and `?rm=`. The values must be among the real distinct values in `customers` that the user can see; anything else is ignored. Collectors only ever see their own clients; the filter narrows further. Tier links, calendar views and paging keep the filter.
+- **Applied to:** the Alerts list and tiles, every Calendar view, and on Insights the tiles, conclusions, charts, Portfolio health and the Measured effect card. The ROI estimate and the New lenders section stay portfolio-wide (a note says so when a filter is on).
+- **Export call list (CSV)** on Alerts (`/alerts/export.csv?tiers=…&branch=…&rm=…`): every row of the current filter, not just the 300 shown. Columns: CUSTOMER_NO, CUSTOMER_NAME1, BRANCH_NAME, RM_DESC, risk tier, AI chance %, the one-line summary, "what changed" rule reasons, next payment or unpaid amount, status, last contact, collector (plus "Control group" when the control group is on). Collectors get only their own clients. UTF-8 with BOM (Excel shows Arabic), cells starting with `= + - @`, a tab or a CR are prefixed with `'` (no formula injection), file name `nabd-call-list-YYYY-MM-DD.csv`. Every export is in the audit log (who, filter, row count).
 
-1. Selects watched customers whose instalment is due in `awn_days_before` days (default 1), skipping anyone at the contact limit, with a plan agreed, with an inactive customer file, or already contacted for that instalment.
+## Arabic / English (`i18n.py`)
+
+**AR | EN** in the header, next to Sign out (`/lang/ar`, `/lang/en`; stored in the session, back to the same page). In Arabic the page is `<html lang="ar" dir="rtl">` with right-to-left fixes for the header, tooltips, tables, tiles, cards, notes and the search box; CUSTOMER_NO and numbers stay left-to-right.
+
+Translated: the top navigation and its tooltips; page titles and main headings; the buttons; the Dashboard, Alerts and Calendar tile labels; risk tiers (High / Medium / Watch / Low); statuses (New, Follow up, Escalated, Plan agreed, Monitoring, Resolved); the one-click outcomes (Paid / Promised / Plan / No answer) and their tooltips; the Settings sub-tabs and setting groups; the filter bar; the export link; the control-group badge; the Daily digest card's labels. Retail DATA field names (CUSTOMER_NO, BRANCH_NAME…) are never translated. Long explanatory paragraphs, table column headers, scenario titles and the hover tips added by `app.js` stay English for now. Add a string by wrapping it in `{{ t('…') }}` and adding the Arabic to `i18n.AR`; anything missing falls back to English.
+
+## Daily digest (`digest.py`, off by default)
+
+A short summary: new High alerts since the previous sheet (`prev_tier` not High, now High) and the High / Medium totals; clients and JOD unpaid on the report date; the top 3 branches by High alerts; clients resolved (Paid) and plans agreed in the last 24 hours; an "Open Nabd" link.
+
+- **Settings → Daily digest:** leads and credit risk can **Preview** it; credit risk configures delivery by **email (SMTP:** server, port, STARTTLS, username, password, From, To list**)** or a **Microsoft Teams incoming-webhook URL** (https only), the on/off flag and the address for the "Open Nabd" link, and can **Send test** once configured. Addresses are validated. Saved in `digest.json` next to the database (like `awn.json`); the password and webhook are never shown again (a blank field keeps the saved one) and never written to the database or audit log.
+- **Daily run (Windows Task Scheduler):** `.\.venv\Scripts\python.exe -m flask --app app digest` sends it when it is on and configured, and otherwise only prints it. Schedule it after `score`, for example each weekday at 07:30, with "Start in" set to the Nabd folder.
+
+## Control group (measure the real effect)
+
+Settings → Control group: `control_on` (0 = off, the default) and `control_share` (0.05, at most 0.5). When on, a stable random share of clients (a SHA-256 hash of CUSTOMER_NO with a fixed salt, so a client stays in the same group every month) is the control group: they show a **"Control group: do not contact"** badge on Alerts and the customer page, get no one-click buttons and no contact form, `POST /customer/<cid>/contact` refuses them with a message, Awn skips them, and they stay visible. The call-list export flags them.
+
+**Insights → Measured effect (control group):** for clients High or Medium on the previous monthly sheet (`prev_tier`), the share now past due (in collections) on the latest sheet, contacted (any contact in Nabd, outside the control group) vs control (never contacted), with both rates, the difference in points and the client counts; "small sample" under 100 clients a group. It shows what is missing until the control group is on and two monthly sheets are imported. Once each group has enough clients, these measured rates replace the ROI's assumed cure rates (not wired into `roi.py` yet).
+
+## Follow-up tab (`followups.py`, `/followups`)
+
+Closes the loop: alert, call, commitment, check, kept or broken. Every logged outcome (customer page, one-click outcomes on Alerts, hand-off call-backs, Awn's calls and SMS) goes through `followups.on_contact`:
+
+- **Promised** → a *promise* task, due on the promised date (customer-page field) or today + `promise_days` (default 7). **No answer** → *retry*, today + `retry_days` (default 2); at the contact limit (`max_contacts_30d`) an *escalation* for the team lead instead. **Plan agreed** → *plan_check* the next day. **Referred to team lead** → *escalation*; Awn's "transferred" → *awn_handoff*, due today. **Paid** closes every open task as resolved. Any new contact closes a pending retry or hand-off; a newer task replaces an open one of the same kind. Control-group clients never get a task.
+- **Monthly sheet** (end of scoring a Retail DATA sheet), only tasks created before its REPORT_DATE: a promise past its due date is *kept* if the client is up to date with nothing unpaid, else *broken*; a plan check is *on_track* or *broken*; a client no longer in `scores` is *resolved*. A broken promise or plan shows **Promise broken** on Alerts and sorts to the top.
+- **Staff** close tasks from the tab (promise: Kept / Broken; retry: Reached, which opens the contact form, or Try again later; plan check: Confirmed; escalation and hand-off: Done with a note). Collectors: own clients; escalations: team leads; credit risk: view only. Every close is in the audit log.
+- Sub-tabs **Today** (due or overdue), **Upcoming**, **Closed** (30 days) and **Awn calls (simulated)** (the former Action Log; `/actions` redirects there). Tiles: due today, overdue, promise-kept rate (kept ÷ (kept + broken), 90 days), plans on track, average days to close. Branch / RM filter and a CSV export like the Alerts one.
+
+**Demo phone numbers:** the Retail DATA sheet has no mobile, so every client without one gets a stable demo number, `070` + 7 digits from a hash of CUSTOMER_NO (`customers.mobile_demo = 1`). 070 is not issued to Jordanian mobile networks. A real mobile is never overwritten, and **Awn never dials or texts a demo number in live mode**. Replace them with the core system's mobiles before going live.
+
+## Awn (`awn.py`)
+
+Awn is the bank's AI agents, linked to the call centre. Each day after scoring (`flask --app app awn-run`, or **Run Awn now** on Follow-up → Awn calls for leads and credit risk), Nabd:
+
+1. Selects watched customers whose instalment is due in `awn_days_before` days (default 1), or unpaid on the report date (OVD1, with the report date as the instalment date), skipping anyone at the contact limit, with a plan agreed, with an inactive customer file, in the control group, or already contacted for that instalment.
 2. Checks the current-account balance against the instalment.
 3. **High risk** (or High + Medium, setting `awn_call_tiers`): Awn places an AI call (`POST /v1/calls`). It opens by saying it is Bank al Etihad's virtual assistant, listens, offers an approved option (due-date move, card instalment plan, reminder on salary day), or **transfers to a person** on request, distress, job loss or a dispute.
 4. **Funds short** and the call unanswered or declined, or a Medium-risk customer: a kind Arabic + English SMS reminder (`POST /v1/messages`).
@@ -135,7 +187,7 @@ Connect Awn in **Settings → Awn connection** (credit risk only): API address +
 - **Dates:** the sheet writes m/d/yyyy. Where Excel turned a date into a serial number it read it as d/m, so Nabd swaps day and month back. Every serial in the sheet has day ≤ 12, and every text date has day > 12.
 - **Who the model learns from:** financed clients (not overdrawn current accounts) who started 12–48 months before the report date.
 - **What it predicts:** NUMBER_OF_DUEDAY ≥ 30. It uses only facts known when financing starts: product, GL, account class, branch, sectors, currency, residency, amount disbursed, rate and tenor. GENDER, NATIONALITY and CORPORATE_GENDER are never inputs; they are used only for the fairness check.
-- **How it is tested:** trained on older start years and tested on the newest seasoned year, against a product-line benchmark.
+- **How it is tested:** trained on older starts and tested on the newest 12 months of seasoned starts (12–23 months on book), whatever month the sheet is from, against a product-line benchmark.
 - **New clients** are those who started in the last 12 months. Each gets the chance of being 30+ days late once seasoned, plus a band: High is the top 10% of past clients' scores, Medium the next 20%.
 - **Pages:** the **New lenders** section at the end of the **Insights** tab (`/insights#new-lenders`; the old `/new-clients` redirects there). It covers where the risk sits, new against past rates by product, a "Ready to act on?" checklist, trends, the algorithm comparison and the client list. `/retail/<CUSTOMER_NO>` shows one record in the sheet's own field order. The search box at the top right opens a client by CUSTOMER_NO.
 - **Privacy:** the data stays in the local database. It is never sent to Jev or Awn.
@@ -162,13 +214,9 @@ None of these details feed the risk models. Awn skips customers whose CIF_STATUS
 
 Six extra gradient-boosting models, trained with the main model, each predict whether one playbook scenario (salary late or missing, income reduced, card under pressure, tight monthly budget, payments bouncing, borrowing elsewhere) will show up for a customer within 60 days. The label is whether that scenario's signals actually fired in the following 2 months, so it needs no manual tagging and works on bank data. Each is tested out-of-time; the forecasts appear on every customer page and the Eval Agent grades each model (Model accuracy view).
 
-## Case briefs with a local small language model (`briefs.py`)
+## One-line risk summary (`scoring.summary`)
 
-- **Model:** Qwen2.5-0.5B-Instruct (Apache-2.0), 4-bit GGUF at `instance/models/qwen2.5-0.5b-instruct-q4_k_m.gguf`, run on the CPU with `llama-cpp-python`. Nothing leaves the server. Download (checksum-verified against Hugging Face):
-  `curl -L -o instance/models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf`, then `pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu`.
-- **Grounding:** the model never sees raw data. Nabd gives it a short list of checked facts (risk level, chance, what changed, scenario, forecasts, next payment, the playbook's first step), a worked example, and strict rules (the customer is up to date; no "default"; no legal talk).
-- **Writing:** one brief from any customer page ("Write brief"), all alerts from Settings → Eval Agent → Case briefs, or `flask --app app briefs` after the daily score. Without the model file a plain template brief is written, labelled as such.
-- **Eval Agent check** (`evalagent.check_brief`): every number must be in the facts, the risk level must match, every topic (salary, cheque, card…) must be in the facts, no forbidden wording ("default", "has missed a payment", legal threats), and the chance, level, next payment and first step must be present. Score 0–100: Accurate / Needs review / Inaccurate. It cannot catch every subtle mix-up between true facts, so staff still read the brief; briefs are for staff, never sent to customers.
+Every alert gets one plain sentence, shown at the top of the customer page's Risk card and as the tooltip on the Alerts list's AI prediction. It is built only from what Nabd already stores in `scores`: the risk level (the override if set), the deployed model's chance, the top 2 AI reasons, the top 1-2 rule signals and, when an instalment is unpaid on the report date, its amount. Nothing is generated or invented, there is no language model, and the wording never says "default", that a payment was missed, or anything legal. Retail DATA clients get no time window; behaviour-model clients get "in the next 60 days".
 
 ## Eval Agent and Jev (`evalagent.py`)
 
@@ -190,6 +238,8 @@ Six extra gradient-boosting models, trained with the main model, each predict wh
 | `scoring.py` | Signals, ML features, rule scorecard, tiers, scenarios, playbook, priority |
 | `ml.py` | Training set, model comparison, out-of-time test, calibration, deployment |
 | `evalagent.py` | Local second-opinion check and the Jev connector |
+| `digest.py` | Daily digest: content, SMTP / Teams delivery, its settings file |
+| `i18n.py` | Arabic interface strings and the `t()` helper |
 | `seed.py` | Synthetic data generator; replace with the bank's data feeds |
 | `schema.sql` | SQLite schema |
 | `templates/`, `static/` | Pages, brand styles, small count-up script |

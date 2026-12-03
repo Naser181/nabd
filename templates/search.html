@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Search{% endblock %}
+{% block title %}{{ t('Search') }}{% endblock %}
 {% block content %}
 <div class="head">
-  <h1>Search results</h1>
+  <h1>{{ t('Search results') }}</h1>
   <p>{% if rows %}{{ rows|length }} customer{{ 's' if rows|length != 1 }} match “{{ q }}”{% if rows|length == 25 %} (first 25 shown; type more of the ID to narrow it){% endif %}.{% else %}No customer matches “{{ q }}”{% if user.role == 'collector' %} among your assigned customers{% endif %}.{% endif %}</p>
 </div>
 {% if rows %}

@@ -3,6 +3,9 @@
 Run:  flask --app app seed      (create the database with SYNTHETIC demo data and demo users)
       flask --app app run       (open http://127.0.0.1:5000)
 """
+import csv
+import hashlib
+import io
 import json
 import os
 import secrets
@@ -11,17 +14,18 @@ from datetime import date, datetime, timedelta
 from functools import wraps
 
 import click
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import calendar
 import threading
 
-import calendar
-
 import awn
-import briefs
+import digest
 import duecal
 import evalagent
+import followups
+import i18n
 import insights
 import retail
 import roi
@@ -37,8 +41,8 @@ MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "model.joblib")
 RETAIL_MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "retail_model.joblib")
 evalagent.KEY_FILE = os.path.join(os.path.dirname(DB_PATH), "jev_key")
 awn.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "awn.json")
-briefs.MODEL_FILE = os.environ.get("NABD_SLM", os.path.join(INSTANCE, "models", "qwen2.5-0.5b-instruct-q4_k_m.gguf"))
-HAS_LOGO = os.path.exists(os.path.join(BASE, "static", "brand", "logo.svg"))
+digest.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "digest.json")
+HAS_LOGO = os.path.exists(os.path.join(BASE, "static", "brand", "mark.png"))  # the bank's symbol; else the CSS diamond
 
 OUTCOMES = list(scoring.STATUS_BY_OUTCOME)
 ACTIONS = ["Supportive call", "SMS reminder", "Due-date move discussed", "Card instalment plan discussed",
@@ -58,7 +62,7 @@ FEATURE_LABELS = {
     "fixed_cost_ratio": "Fixed costs / income", "has_card": "Has a credit card", "has_loan": "Has a loan",
     "salary_transfer": "Salary transferred to the bank",
 }
-DATA_TABLES = ["action_log", "accounts", "brief_reviews", "briefs", "jev_reviews", "contacts", "score_history", "scores", "customer_month", "products", "customers",
+DATA_TABLES = ["followups", "action_log", "accounts", "brief_reviews", "briefs", "jev_reviews", "contacts", "score_history", "scores", "customer_month", "products", "customers",
                "settings"]
 
 
@@ -75,8 +79,16 @@ def _secret_key():
 
 app = Flask(__name__)
 app.config.update(SECRET_KEY=_secret_key(), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                  PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
-app.jinja_env.globals.update(SIGNALS=scoring.SIGNALS, HAS_LOGO=HAS_LOGO,
+                  PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+                  MAX_CONTENT_LENGTH=200 * 1024 * 1024)  # the monthly Retail DATA sheet (~30 MB today); larger is refused
+QUICK_OUTCOMES = [  # one-click outcomes on the Alerts list: (button, contact outcome, class, tooltip)
+    ("Paid", "Paid - resolved", "q-paid", "The instalment is paid: resolved, and the alert is paused"),
+    ("Promised", "Reached - will pay on time", "", "Reached; the client will pay on time: keep monitoring"),
+    ("Plan", "Reached - plan agreed", "", "Reached; an approved plan was agreed: alerts pause"),
+    ("No answer", "No answer", "", "Not reached: follow up later"),
+]
+app.jinja_env.globals.update(QUICK_OUTCOMES=QUICK_OUTCOMES, TIERS_ORDER=scoring.TIERS,
+                             SIGNALS=scoring.SIGNALS, HAS_LOGO=HAS_LOGO,
                              SCENARIOS=scoring.SCENARIOS,
                              due_in=lambda n: "today" if n == 0 else ("in 1 day" if n == 1 else f"in {n} days"))
 
@@ -96,6 +108,9 @@ def db():
     return g.db
 
 
+DEMO_TIP = "Demo number (070 is not issued in Jordan): replace with the core system's mobile before going live"
+app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
+                             FU_RESULTS=followups.RESULTS)
 app.jinja_env.filters["fromjson"] = lambda s: json.loads(s) if s else []
 
 
@@ -120,10 +135,10 @@ def load_settings(con):
 
 
 MIGRATIONS = [  # columns added after a table first shipped: (table, column, definition)
-    ("briefs", "first_score", "INTEGER"), ("briefs", "first_verdict", "TEXT"), ("briefs", "attempts", "INTEGER"),
-    ("briefs", "replaced", "INTEGER NOT NULL DEFAULT 0"),
     ("products", "OVERDUE_PRINCIPAL_LCY", "REAL"), ("products", "OVERDUE_INT_COMM_LCY", "REAL"),
-    ("scores", "ai_reasons", "TEXT"),
+    ("scores", "ai_reasons", "TEXT"), ("scores", "report_date", "TEXT"),
+    ("users", "theme", "TEXT"),  # Settings -> Appearance: light (default) or dark
+    ("customers", "mobile_demo", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -140,7 +155,21 @@ def init_db(con):
     retail.ensure_tables(con)  # the bank's Retail DATA sheet; never dropped by `seed`
     con.executemany("INSERT OR IGNORE INTO settings (key, value, label, grp) VALUES (?, ?, ?, ?)",
                     [(k, v, label, grp) for k, (v, label, grp) in scoring.DEFAULTS.items()])
+    fill_demo_phones(con)
     con.commit()
+
+
+def demo_mobile(customer_no):
+    """A stable 10-digit demo number from CUSTOMER_NO: 070 + 7 digits. 070 is not issued to Jordanian mobile
+    networks, so it can never reach a real person."""
+    return "070" + f"{int(hashlib.sha256(f'nabd-demo-phone:{customer_no}'.encode()).hexdigest(), 16) % 10 ** 7:07d}"
+
+
+def fill_demo_phones(con):
+    """Give every client with no mobile a demo number (flagged mobile_demo = 1). A real mobile is never overwritten."""
+    con.executemany("UPDATE customers SET mobile = ?, mobile_demo = 1 WHERE CUSTOMER_NO = ? AND (mobile IS NULL OR mobile = '')",
+                    [(demo_mobile(c), c) for (c,) in con.execute(
+                        "SELECT CUSTOMER_NO FROM customers WHERE mobile IS NULL OR mobile = ''").fetchall()])
 
 
 def customer_data(con, cid=None):
@@ -167,8 +196,10 @@ SCORE_UPSERT = """INSERT INTO scores (CUSTOMER_NO, scored_at, in_scope, probabil
 
 def _score_snapshot(con, bundle):
     """Score the Retail DATA portfolio: the early-warning model plus the sheet's own signals, per CUSTOMER_NO."""
-    s, stamp = load_settings(con), now()
-    prev = {r["CUSTOMER_NO"]: r["tier"] for r in con.execute("SELECT CUSTOMER_NO, tier FROM scores")}
+    s, stamp, report = load_settings(con), now(), retail.latest_report(con)
+    # "Last month": the level on the previous sheet. Re-scoring the same sheet keeps it, a new sheet moves it on.
+    prev = {r["CUSTOMER_NO"]: (r["tier"] or "Already late") if r["report_date"] != report else r["prev_tier"]
+            for r in con.execute("SELECT CUSTOMER_NO, tier, prev_tier, report_date FROM scores")}
     per = {}  # one facility per client in today's sheet; with several, the riskiest decides
     for cid, in_scope, p, codes, overdue, why in retail.score_portfolio(con, bundle, explain_from=s["tier_watch"]):
         c = per.setdefault(cid, {"in_scope": True, "p": None, "codes": set(), "overdue": 0.0, "why": []})
@@ -188,7 +219,13 @@ def _score_snapshot(con, bundle):
                      json.dumps(c["why"]) if res["in_scope"] and c["why"] else None))
         hist.append((cid, stamp, res["probability"], res["tier"]))
     con.executemany(SCORE_UPSERT, rows)
+    con.execute("UPDATE scores SET report_date = ? WHERE scored_at = ?", (report, stamp))
+    con.execute("DELETE FROM scores WHERE scored_at != ?", (stamp,))  # no longer owes the bank in the latest sheet
     con.executemany("INSERT INTO score_history VALUES (?, ?, ?, ?)", hist)
+    if report:  # the new sheet answers the promises and plan checks made before its REPORT_DATE
+        closed = followups.check_sheet(con, retail.parse_date(report))
+        if closed:
+            audit(con, "follow-ups closed by the monthly sheet", f"{report}: {json.dumps(closed)}", user_id=0)
     con.commit()
     return counts
 
@@ -230,71 +267,6 @@ def run_scoring(con, today=None):
     return counts
 
 
-def write_brief(con, cid, s):
-    """Write one customer's brief with the local language model, check it with the Eval Agent, store both."""
-    sc = con.execute("SELECT * FROM scores WHERE CUSTOMER_NO = ? AND in_scope = 1", (cid,)).fetchone()
-    if not sc:
-        return None
-    f = briefs.facts(sc, s)
-    text, generator, ms = briefs.write(f)
-    check = evalagent.check_brief(text, f)
-    first, attempts, replaced = check, 1, 0
-    if check["verdict"] != "Accurate" and not generator.startswith("Template"):
-        attempts = 2
-        # One guided rewrite: the Eval Agent's findings go back to the model; keep the better-scoring version.
-        text2, _, ms2 = briefs.write(f, previous=text, problems=check["issues"])
-        check2 = evalagent.check_brief(text2, f)
-        ms += ms2
-        if check2["score"] > check["score"]:
-            text, check = text2, check2
-            generator += ", rewritten after Eval Agent check"
-        if check["verdict"] == "Inaccurate":
-            # Still wrong after the rewrite: never show staff a brief that contradicts the facts.
-            text = briefs.template_brief(f)
-            check = evalagent.check_brief(text, f)
-            check["issues"].insert(0, "Model drafts failed the check twice; replaced with the template brief")
-            generator, replaced = "Template (model drafts failed the Eval Agent check)", 1
-    model_written = not generator.startswith("Template") or replaced
-    con.execute("INSERT INTO briefs (CUSTOMER_NO, at, generator, text, facts, ms, score, verdict, issues, first_score, "
-                "first_verdict, attempts, replaced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (cid, now(), generator, text, json.dumps(f), ms, check["score"], check["verdict"],
-                 json.dumps(check["issues"]), first["score"] if model_written else None,
-                 first["verdict"] if model_written else None, attempts if model_written else 0, replaced))
-    return check
-
-
-BRIEF_JOB = {"running": False, "done": 0, "total": 0, "error": None}
-BRIEF_BATCH = 50  # ponytail: the local model writes ~1 brief a second; a full portfolio needs a nightly job
-
-
-def _brief_job(ids, user_id):
-    con = connect()
-    try:
-        s = load_settings(con)
-        for cid in ids:
-            write_brief(con, cid, s)
-            con.commit()
-            BRIEF_JOB["done"] += 1
-        audit(con, "write briefs", f"{len(ids)} alerts", user_id=user_id)
-        con.commit()
-    except Exception as e:  # shown on the Eval Agent page; the briefs already written are kept
-        BRIEF_JOB["error"] = str(e)[:200]
-    finally:
-        BRIEF_JOB["running"] = False
-        con.close()
-
-
-def start_brief_job(con, user_id):
-    if BRIEF_JOB["running"]:
-        return False
-    ids = [r["CUSTOMER_NO"] for r in con.execute(
-        "SELECT CUSTOMER_NO FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium') "
-        "ORDER BY COALESCE(override_tier, tier) = 'High' DESC, probability DESC LIMIT ?", (BRIEF_BATCH,))]
-    BRIEF_JOB.update(running=True, done=0, total=len(ids), error=None)
-    threading.Thread(target=_brief_job, args=(ids, user_id), daemon=True).start()
-    return True
-
-
 # ---------- Awn: the AI agents that call and message customers ----------
 
 AWN_OUTCOME = {  # Awn outcome -> (contact outcome for the contact history, action taken, Action Log status)
@@ -323,27 +295,38 @@ def awn_user(con):
 
 
 def awn_candidates(con, s, window="tomorrow", today=None):
-    """Customers Awn should act on: watched, payment due in the window, not paused, active file, not yet actioned."""
+    """Customers Awn should act on: watched, payment due in the window, not paused, active file, not yet actioned.
+
+    An instalment unpaid on the report date (Retail DATA: next_due empty, next_amount > 0, signal OVD1) counts as due
+    today, in every window, with the report date as its instalment date. In live mode demo numbers are skipped."""
     today = today or date.today()
     days = {int(s["awn_days_before"])} if window == "tomorrow" else set(range(0, 8))
     since = (datetime.now() - timedelta(days=30)).isoformat()
     plan_cut = (datetime.now() - timedelta(days=s["pause_days_after_plan"])).isoformat()
-    out = []
+    live, out = awn.mode() == "live", []
     for r in con.execute(
-            """SELECT sc.*, c.CUSTOMER_NAME1, c.mobile, c.CIF_STATUS, c.CUSTOMER_DORMANT,
+            """SELECT sc.*, c.CUSTOMER_NAME1, c.mobile, c.mobile_demo, c.CIF_STATUS, c.CUSTOMER_DORMANT,
                       (SELECT JOD FROM accounts a WHERE a.CUSTOMER_NO = c.CUSTOMER_NO AND a.type = 'current' LIMIT 1) AS balance,
                       (SELECT COUNT(*) FROM contacts ct WHERE ct.CUSTOMER_NO = c.CUSTOMER_NO AND ct.at >= ?) AS recent,
                       (SELECT MAX(at) FROM contacts ct WHERE ct.CUSTOMER_NO = c.CUSTOMER_NO AND ct.plan_agreed = 1) AS plan_at
                FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO
-               WHERE sc.in_scope = 1 AND sc.next_due IS NOT NULL""", (since,)):
-        due = date.fromisoformat(r["next_due"])
-        if (due - today).days not in days or (r["CIF_STATUS"] or "NORM") != "NORM" or r["CUSTOMER_DORMANT"] == "Y" \
-                or not r["mobile"]:  # no number on file (the Retail DATA sheet has none): Awn cannot reach them
+               WHERE sc.in_scope = 1 AND (sc.next_due IS NOT NULL OR sc.next_amount > 0)""", (since,)):
+        r = dict(r)
+        r["unpaid"] = not r["next_due"]
+        if r["unpaid"]:  # OVD1: due on the report date and still unpaid
+            r["next_due"] = (retail.parse_date(r["report_date"]) or today).isoformat()
+        elif (date.fromisoformat(r["next_due"]) - today).days not in days:
             continue
+        if (r["CIF_STATUS"] or "NORM") != "NORM" or r["CUSTOMER_DORMANT"] == "Y" or not r["mobile"]:
+            continue
+        if live and r["mobile_demo"]:
+            continue  # never dial or text a generated demo number for real
         if (r["recent"] or 0) >= s["max_contacts_30d"] or (r["plan_at"] or "") >= plan_cut:
             continue  # contact limits and agreed plans are respected by Awn exactly as by staff
         if con.execute("SELECT 1 FROM action_log WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone():
             continue  # already actioned for this instalment
+        if scoring.in_control(r["CUSTOMER_NO"], s):
+            continue  # control group: no contact of any kind, so Nabd's real effect can be measured
         calls = scoring.TIERS.index(r["override_tier"] or r["tier"]) < int(s["awn_call_tiers"])
         short = (r["balance"] or 0) < (r["next_amount"] or 0) and s["awn_sms_no_funds"]
         if calls or short:  # only customers Awn will actually call or message
@@ -352,11 +335,11 @@ def awn_candidates(con, s, window="tomorrow", today=None):
 
 
 def _log_action(con, r, channel, status, trigger, res, outcome, next_step, solution=None):
-    con.execute("""INSERT INTO action_log (CUSTOMER_NO, at, channel, status, trigger, due_date, amount, balance, feedback,
+    return con.execute("""INSERT INTO action_log (CUSTOMER_NO, at, channel, status, trigger, due_date, amount, balance, feedback,
                    solution, outcome, next_step, transcript, ref, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (r["CUSTOMER_NO"], now(), channel, status, trigger, r["next_due"], r["next_amount"], r["balance"],
                  res.get("feedback"), solution or res.get("solution"), outcome, next_step,
-                 json.dumps(res.get("transcript") or []), res.get("ref"), res.get("mode", awn.mode())))
+                 json.dumps(res.get("transcript") or []), res.get("ref"), res.get("mode", awn.mode()))).lastrowid
 
 
 def run_awn(con, window="tomorrow", today=None):
@@ -367,7 +350,8 @@ def run_awn(con, window="tomorrow", today=None):
     for r in awn_candidates(con, s, window, today):
         tier = r["override_tier"] or r["tier"]
         funds_ok = (r["balance"] or 0) >= (r["next_amount"] or 0)
-        trigger = (f"{tier} risk ({r['probability']:.0%}); {r['next_amount']:,.0f} JOD due {r['next_due']}; "
+        trigger = (f"{tier} risk ({r['probability']:.0%}); {r['next_amount']:,.0f} JOD "
+                   + ("unpaid on the report date " if r["unpaid"] else "due ") + f"{r['next_due']}; "
                    f"balance {r['balance'] or 0:,.0f} JOD" + ("" if funds_ok else " (not enough to cover it)"))
         ctx = {"customer_ref": r["CUSTOMER_NO"], "name": (r["CUSTOMER_NAME1"] or "customer").split()[0], "phone": r["mobile"],
                "language": "ar", "product": "loan", "amount": f"{r['next_amount']:,.0f}", "due": r["next_due"],
@@ -378,20 +362,23 @@ def run_awn(con, window="tomorrow", today=None):
             if scoring.TIERS.index(tier) < int(s["awn_call_tiers"]):
                 res = awn.place_call(ctx)
                 c_out, c_act, status = AWN_OUTCOME[res["outcome"]]
-                _log_action(con, r, "call", status, trigger, res, res["outcome"], NEXT_STEP[res["outcome"]])
+                act = _log_action(con, r, "call", status, trigger, res, res["outcome"], NEXT_STEP[res["outcome"]])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, notes) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (r["CUSTOMER_NO"], aid, now(), c_out, c_act,
                                                              int(res["outcome"] == "plan_agreed"),
                                                              f"Awn call {res['ref']}: {res.get('feedback') or 'no answer'}"))
+                followups.on_contact(con, r["CUSTOMER_NO"], c_out, aid, source=("action", act), promise_date=None
+                                     if r["unpaid"] else date.fromisoformat(r["next_due"]))  # promise: check on the due date
                 bump("calls")
                 bump(res["outcome"])
                 sms_needed = sms_needed and res["outcome"] in ("no_answer", "declined")
             if sms_needed:
                 res = awn.send_sms(ctx)
-                _log_action(con, r, "sms", "Delivered" if res["status"] in ("sent", "delivered") else res["status"].title(),
+                act = _log_action(con, r, "sms", "Delivered" if res["status"] in ("sent", "delivered") else res["status"].title(),
                             trigger, res, "sent", "Check the payment on the due date", solution=res["text"])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, notes) VALUES (?, ?, ?, ?, ?, ?)",
                             (r["CUSTOMER_NO"], aid, now(), "No answer", "SMS reminder", f"Awn SMS {res['ref']}: kind reminder, funds short"))
+                followups.on_contact(con, r["CUSTOMER_NO"], "No answer", aid, source=("action", act))
                 bump("sms")
         except RuntimeError as e:  # Awn unreachable: log it, keep going with the next customer
             _log_action(con, r, "call", "Failed", trigger, {"mode": awn.mode()}, "failed", "Retry or call manually",
@@ -421,6 +408,10 @@ def _before():
     uid = session.get("uid")
     g.user = db().execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone() if uid else None
     if request.method == "POST" and request.form.get("csrf") != session.get("csrf"):
+        if request.endpoint in ("login", "logout"):  # a sign-in page left open past the session: just start again
+            flash("Your session expired. Please sign in again.")
+            return redirect(url_for("login", next=request.args.get("next", "")) if request.endpoint == "login"
+                            else url_for("login"))
         abort(400, "Invalid form token. Reload the page and try again.")
 
 
@@ -436,7 +427,22 @@ def _headers(resp):
 def _ctx():
     if "csrf" not in session:
         session["csrf"] = secrets.token_hex(16)
-    return {"csrf": session["csrf"], "user": g.get("user")}
+    lang = session.get("lang", "en")
+    u = g.get("user")
+    theme = (u["theme"] if u and "theme" in u.keys() and u["theme"] in THEMES else "light")
+    return {"csrf": session["csrf"], "user": u, "lang": lang, "theme": theme, "t": lambda s: i18n.t(s, lang),
+            "filt": g.get("filt"), "filter_opts": g.get("filter_opts"),
+            "keep": {k: v for k, v in (g.get("filt") or {}).items() if v}}  # branch/rm to carry on links
+
+
+@app.route("/lang/<code>")
+def set_lang(code):
+    """AR | EN switch: stored in the session; back to the same page (own paths only)."""
+    if code not in ("ar", "en"):
+        abort(404)
+    session["lang"] = code
+    nxt = request.args.get("next", "")
+    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt else url_for("dashboard"))
 
 
 def login_required(*roles):
@@ -459,7 +465,10 @@ def login():
         name = request.form.get("username", "").strip()
         u = con.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
         if u and check_password_hash(u["password_hash"], request.form.get("password", "")):
+            lang = session.get("lang")
             session.clear()
+            if lang:
+                session["lang"] = lang
             session.permanent = True
             session["uid"] = u["id"]
             audit(con, "login", user_id=u["id"])
@@ -480,17 +489,45 @@ def logout():
 
 # ---------- alert data ----------
 
-def _alerts(con, today):
-    """Every in-scope customer for the signed-in user, with status, scenario and pause flag."""
+def _own(alias="c"):
+    """SQL fragment + args that keep collectors to their own clients (customers table alias `alias`)."""
+    return (f" AND {alias}.assigned_to = ?", [g.user["id"]]) if g.user["role"] == "collector" else ("", [])
+
+
+def _filters(con):
+    """Branch / RM filter from ?branch= and ?rm=, checked against the real distinct values the user can see.
+    Anything else is ignored. Sets g.filt and g.filter_opts for the filter bar."""
+    own, args = _own()
+    opts = {col: [r[0] for r in con.execute(
+        f"SELECT DISTINCT {col} FROM customers c WHERE {col} IS NOT NULL AND {col} != ''{own} ORDER BY 1", args)]
+        for col in ("BRANCH_NAME", "RM_DESC")}  # fixed column names, never user input
+    b, rm = request.args.get("branch", ""), request.args.get("rm", "")
+    g.filt = {"branch": b if b in opts["BRANCH_NAME"] else "", "rm": rm if rm in opts["RM_DESC"] else ""}
+    g.filter_opts = opts
+    return g.filt
+
+
+def _cust_where(filt):
+    """SQL fragment + args for the customers table (alias c): own clients for collectors, plus the Branch / RM filter."""
+    where, args = _own()
+    if filt and filt.get("branch"):
+        where, args = where + " AND c.BRANCH_NAME = ?", args + [filt["branch"]]
+    if filt and filt.get("rm"):
+        where, args = where + " AND c.RM_DESC = ?", args + [filt["rm"]]
+    return where, args
+
+
+def _alerts(con, today, filt=None):
+    """Every in-scope customer for the signed-in user (narrowed by the Branch / RM filter), with status, scenario,
+    pause and control-group flags."""
     s = load_settings(con)
-    sql = """SELECT sc.*, c.CUSTOMER_NAME1, c.assigned_to, u.name AS collector,
-                    (SELECT SUM(ABS(JOD)) FROM products p WHERE p.CUSTOMER_NO = c.CUSTOMER_NO) AS balance
+    where, args = _cust_where(filt)
+    # Only the columns used below (and by scoring.summary), most used first: ~100k rows on the real portfolio.
+    sql = """SELECT sc.CUSTOMER_NO, sc.tier, sc.override_tier, sc.codes, sc.next_due, sc.prev_tier, sc.scenario,
+                    sc.probability, sc.next_amount, sc.ai_reasons, sc.model, c.BRANCH_NAME, c.RM_DESC, c.CUSTOMER_NAME1,
+                    u.name AS collector, (SELECT SUM(ABS(JOD)) FROM products p WHERE p.CUSTOMER_NO = c.CUSTOMER_NO) AS balance
              FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO LEFT JOIN users u ON u.id = c.assigned_to
-             WHERE sc.in_scope = 1"""
-    args = []
-    if g.user["role"] == "collector":
-        sql += " AND c.assigned_to = ?"
-        args.append(g.user["id"])
+             WHERE sc.in_scope = 1""" + where
     since = (datetime.now() - timedelta(days=30)).isoformat()
     stats = {r["CUSTOMER_NO"]: r for r in con.execute(
         """SELECT CUSTOMER_NO, MAX(at) AS last_at, SUM(at >= ?) AS recent,
@@ -503,25 +540,30 @@ def _alerts(con, today):
     new = {r[0]: (r[1], r[2]) for r in con.execute(
         'SELECT "CUSTOMER_NO", probability, band FROM retail_scores WHERE is_new = 1 AND "REPORT_DATE" = ?',
         (retail.latest_report(con),))}
-    rows = []
+    broken = followups.broken(con)  # a promise or plan found broken after the last contact: back on the call list
+    rows, rank, none = [], {t: i for i, t in enumerate(scoring.TIERS)}, (None, None)
     for r in con.execute(sql, args):
-        tier = r["override_tier"] or r["tier"]
-        st = stats.get(r["CUSTOMER_NO"])
-        codes = json.loads(r["codes"])
-        due = date.fromisoformat(r["next_due"]) if r["next_due"] else None
-        prev = r["prev_tier"] or "Low"
+        cid, raw, ovr, prev_t, due_s, scen, ai = r[0], r[1], r[2], r[5], r[4], r[6], r[9]
+        tier = ovr or raw
+        st = stats.get(cid)
+        b = broken.get(cid)
+        codes = json.loads(r[3]) if r[3] != "[]" else []
+        due = date.fromisoformat(due_s) if due_s else None
+        nl = new.get(cid, none)
         rows.append(dict(
-            CUSTOMER_NO=r["CUSTOMER_NO"], tier=tier, overridden=bool(r["override_tier"]), probability=r["probability"],
-            codes=codes, reasons=[scoring.SIGNALS[c][1] for c in codes[:3]], scenario=r["scenario"],
-            next_due=due, next_amount=r["next_amount"] or 0, days_left=(due - today).days if due else None,
-            urgent=bool(due and (due - today).days <= s["urgent_days"]), balance=r["balance"],
-            collector=r["collector"], CUSTOMER_NAME1=r["CUSTOMER_NAME1"], last_contact=st["last_at"][:10] if st else None,
-            status=scoring.status_for(st["last_outcome"] if st else None),
-            paused=bool(st and ((st["recent"] or 0) >= s["max_contacts_30d"] or (st["plan_at"] or "") >= plan_cutoff)),
-            newly_flagged=scoring.TIERS.index(tier) < scoring.TIERS.index(prev),
-            action=scoring.suggested_action(tier, r["scenario"]),
-            ai_reasons=json.loads(r["ai_reasons"]) if r["ai_reasons"] else [], model=r["model"],
-            new_p=new.get(r["CUSTOMER_NO"], (None, None))[0], new_band=new.get(r["CUSTOMER_NO"], (None, None))[1]))
+            CUSTOMER_NO=cid, tier=tier, overridden=bool(ovr), probability=r[7],
+            codes=codes, reasons=[scoring.SIGNALS[c][1] for c in codes[:3]], scenario=scen,
+            next_due=due, next_amount=r[8] or 0, days_left=(due - today).days if due else None,
+            urgent=bool(due and (due - today).days <= s["urgent_days"]), balance=r[15],
+            collector=r[14], CUSTOMER_NAME1=r[13], last_contact=st["last_at"][:10] if st else None,
+            status="Promise broken" if b and (not st or b >= st["last_at"]) else scoring.status_for(st["last_outcome"] if st else None),
+            paused=bool(st and ((st["recent"] or 0) >= s["max_contacts_30d"] or (st["plan_at"] or "") >= plan_cutoff
+                                or (st["last_outcome"] == "Paid - resolved" and st["last_at"] >= plan_cutoff))),
+            was=prev_t if prev_t and prev_t != raw else None,  # level on the previous sheet
+            newly_flagged=rank[tier] < rank.get(prev_t, 3),  # "Already late" last sheet is not a tier: counts as Low
+            action=scoring.suggested_action(tier, scen),
+            ai_reasons=json.loads(ai) if ai else [], model=r[10], row=r,  # one-line summary: scoring.summary(row), for the rows shown
+            BRANCH_NAME=r[11], RM_DESC=r[12], control=scoring.in_control(cid, s), new_p=nl[0], new_band=nl[1]))
     return rows
 
 
@@ -534,45 +576,39 @@ def _scored_at(con):
 @app.route("/")
 @login_required()
 def dashboard():
+    """Leads and credit risk: the executive BI page (Branch / RM filter). Collectors: their own work for today."""
     con, today = db(), date.today()
-    rows = _alerts(con, today)
+    executive = g.user["role"] in ("lead", "risk")
+    filt = _filters(con) if executive else None
+    where, args = _cust_where(filt)
+    rows = _alerts(con, today, filt)  # once: everything below reuses these rows or aggregates in SQL
+    s, fu = load_settings(con), followups.stats(con, where, args, today)
+    if executive:
+        bi = insights.executive(con, rows, s, fu, where, args, keep={k: v for k, v in filt.items() if v})
+        return render_template("dashboard.html", bi=bi, fu=fu, scored_at=_scored_at(con),
+                               roi=_roi_data(con) if s.get("roi_confirmed") else None)  # placeholders stay on Insights
     alerts = [r for r in rows if r["tier"] in ("High", "Medium")]
-    open_alerts = [r for r in alerts if r["status"] not in ("Plan agreed", "Monitoring")]
-    scen = {}
-    for r in alerts:
-        scen[r["scenario"]] = scen.get(r["scenario"], 0) + 1
-    statuses = {}
-    for r in alerts:
-        statuses[r["status"]] = statuses.get(r["status"], 0) + 1
-    urgent = sorted([r for r in open_alerts if r["urgent"] and not r["paused"]],
+    open_alerts = [r for r in alerts if r["status"] not in ("Plan agreed", "Monitoring", "Resolved")]
+    urgent = sorted([r for r in open_alerts if r["urgent"] and not r["paused"] and not r["control"]],
                     key=lambda x: scoring.priority_key(x, today))[:8]
-    late = con.execute("SELECT COUNT(*) FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO WHERE sc.in_scope = 0"
-                       + (" AND c.assigned_to = ?" if g.user["role"] == "collector" else ""),
-                       (g.user["id"],) if g.user["role"] == "collector" else ()).fetchone()[0]
-    tiers = {t: sum(1 for r in rows if r["tier"] == t) for t in scoring.TIERS}
-    roi_data = overview = None
-    if g.user["role"] in ("lead", "risk"):
-        s = load_settings(con)
-        base = roi.compute(con, s)
-        sens = [(label, roi.compute(con, s, k)["roi"]) for label, k in
-                (("Cautious: cure rates halved", 0.5), ("Base assumptions", 1.0), ("Optimistic: cure rates +25%", 1.25))]
-        sens.append(("Operational savings only", base["roi_ops"]))
-        roi_data = {"r": base, "chart": roi.waterfall(base), "sens": roi.sensitivity(sens), "sens_rows": sens}
-        # The decision maker's picture: the whole client base, where Nabd acts, and what it is for.
-        total = con.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
-        owing = con.execute("SELECT COUNT(*) FROM scores").fetchone()[0]
-        overview = {"flow": insights.portfolio_flow(total, owing, len(rows), late, tiers), "total": total,
-                    "alerts": len(alerts), "expected": sum(r["probability"] or 0 for r in alerts),
-                    "exposure": sum(r["balance"] or 0 for r in alerts), "late": late, "watched": len(rows),
-                    "prevented": base["avoided"], "net": base["net"]}
+    late = con.execute("SELECT COUNT(*) FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO "
+                       "WHERE sc.in_scope = 0" + where, args).fetchone()[0]
+    unpaid = [r for r in open_alerts if r["next_due"] is None and r["next_amount"]]  # Retail DATA: OVD1
     return render_template(
-        "dashboard.html", roi=roi_data, watched=len(rows), alerts=len(alerts), open_alerts=len(open_alerts),
-        urgent_count=sum(1 for r in open_alerts if r["urgent"]), urgent=urgent, late=late,
+        "dashboard.html", bi=None, fu=fu, watched=len(rows), alerts=len(alerts), urgent=urgent, late=late,
+        urgent_count=sum(1 for r in open_alerts if r["urgent"]),
         at_risk=sum(r["next_amount"] for r in alerts if r["days_left"] is not None and r["days_left"] <= 30),
-        unpaid_n=sum(1 for r in open_alerts if r["next_due"] is None and r["next_amount"]),  # Retail DATA: OVD1
-        unpaid_amount=sum(r["next_amount"] for r in open_alerts if r["next_due"] is None and r["next_amount"]),
-        scen=sorted(scen.items(), key=lambda x: -x[1]), statuses=statuses, today=today, scored_at=_scored_at(con),
-        tiers=tiers, overview=overview)
+        unpaid_n=len(unpaid), unpaid_amount=sum(r["next_amount"] for r in unpaid), scored_at=_scored_at(con))
+
+
+def _roi_data(con):
+    s = load_settings(con)
+    base = roi.compute(con, s)
+    sens = [(label, roi.compute(con, s, k)["roi"]) for label, k in
+            (("Cautious: cure rates halved", 0.5), ("Base assumptions", 1.0), ("Optimistic: cure rates +25%", 1.25))]
+    sens.append(("Operational savings only", base["roi_ops"]))
+    return {"r": base, "chart": roi.waterfall(base), "sens": roi.sensitivity(sens), "sens_rows": sens,
+            "confirmed": bool(s.get("roi_confirmed"))}
 
 
 @app.route("/search")
@@ -601,12 +637,9 @@ def search():
     return render_template("search.html", q=q, rows=rows)
 
 
-@app.route("/alerts")
-@login_required()
-def queue():
-    con, today = db(), date.today()
-    show = request.args.get("tiers", "call")
-    rows = _alerts(con, today)
+def _queue_rows(con, today, show, filt):
+    """The Alerts list for one tier filter, priority order, plus the tier counts and the new-lender count."""
+    rows = _alerts(con, today, filt)
     counts = {t: sum(1 for r in rows if r["tier"] == t) for t in scoring.TIERS}
     new_n = sum(1 for r in rows if r["new_p"] is not None and r["new_band"] in ("High", "Medium"))
     if show == "escalated":
@@ -618,9 +651,58 @@ def queue():
         wanted = {"call": ["High", "Medium"], "watch": ["Watch"], "all": scoring.TIERS}.get(show, ["High", "Medium"])
         rows = [r for r in rows if r["tier"] in wanted]
     if show != "new":
-        rows.sort(key=lambda x: (x["paused"],) + scoring.priority_key(x, today))
+        rows.sort(key=lambda x: (x["paused"], x["status"] != "Promise broken") + scoring.priority_key(x, today))
+    return rows, counts, new_n
+
+
+@app.route("/alerts")
+@login_required()
+def queue():
+    con, today = db(), date.today()
+    show = request.args.get("tiers", "call")
+    rows, counts, new_n = _queue_rows(con, today, show, _filters(con))
+    for r in rows[:QUEUE_LIMIT]:
+        r["summary"] = scoring.summary(r["row"])
     return render_template("queue.html", rows=rows[:QUEUE_LIMIT], total=len(rows), counts=counts, show=show, today=today,
                            scored_at=_scored_at(con), new_n=new_n)
+
+
+def _csv_cell(v):
+    """Spreadsheet formula injection: a cell starting with = + - @, a tab or a CR is prefixed with a single quote."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+CSV_COLUMNS = ["CUSTOMER_NO", "CUSTOMER_NAME1", "BRANCH_NAME", "RM_DESC", "Risk tier", "AI chance %", "Summary",
+               "What changed (rules)", "Next payment or unpaid amount", "Status", "Last contact", "Collector"]
+
+
+@app.route("/alerts/export.csv")
+@login_required()
+def export_alerts():
+    """Every row of the current Alerts filter (not only the first page), as a CSV call list. Collectors: own clients."""
+    con, today = db(), date.today()
+    show = request.args.get("tiers", "call")[:20]
+    filt = _filters(con)
+    rows, _, _ = _queue_rows(con, today, show, filt)
+    control_on = bool(load_settings(con).get("control_on"))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(CSV_COLUMNS + (["Control group"] if control_on else []))
+    for r in rows:
+        p = r["new_p"] if show == "new" else r["probability"]
+        nxt = (f"{r['next_due']} · {r['next_amount']:,.0f} JOD" if r["next_due"] else
+               f"Unpaid on REPORT_DATE: {r['next_amount']:,.3f} JOD" if r["next_amount"] else "")
+        w.writerow([_csv_cell(v) for v in [
+            r["CUSTOMER_NO"], r["CUSTOMER_NAME1"], r["BRANCH_NAME"], r["RM_DESC"], r["tier"],
+            f"{p * 100:.0f}" if p is not None else "", scoring.summary(r["row"]), "; ".join(r["reasons"]), nxt,
+            ("Paused: " if r["paused"] else "") + r["status"], r["last_contact"], r["collector"]]
+            + (["Control group: do not contact" if r["control"] else ""] if control_on else [])])
+    audit(con, "export call list", json.dumps({"tiers": show, **filt, "rows": len(rows)}))
+    con.commit()
+    name = f"nabd-call-list-{today.isoformat()}.csv"  # our own name: nothing from the request
+    return Response("﻿" + buf.getvalue(), mimetype="text/csv",  # BOM: Excel reads the Arabic names as UTF-8
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 QUEUE_LIMIT = 300  # ponytail: one page of the list; a real portfolio needs paging or per-branch views
@@ -686,10 +768,12 @@ def customer(cid):
     audit(con, "view customer", cid)
     con.commit()
     tier = (sc["override_tier"] or sc["tier"]) if sc else None
+    b = followups.broken(con, cid).get(cid)
+    last = contacts[0] if contacts else None
+    status = "Promise broken" if b and (not last or b >= last["at"]) else scoring.status_for(last and last["outcome"])
     evaluation = evalagent.local_check(tier, sc["probability"], sc["p_rule"], codes, sc["override_tier"], s) \
         if sc and sc["in_scope"] else None
     jev = con.execute("SELECT * FROM jev_reviews WHERE CUSTOMER_NO = ? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
-    brief = con.execute("SELECT * FROM briefs WHERE CUSTOMER_NO = ? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
     position = _position(con, cid)
     probs = json.loads(sc["scenario_probs"]) if sc and sc["scenario_probs"] else {}
     forecasts = sorted(((scoring.SCENARIOS[k]["title"], k, v) for k, v in probs.items()), key=lambda x: -x[2])
@@ -697,18 +781,19 @@ def customer(cid):
     return render_template(
         "customer.html", c=c, sc=sc, tier=tier, signals=signals, today=date.today(), urgent_days=s["urgent_days"],
         scenario=scoring.SCENARIOS.get(sc["scenario"]) if sc and sc["scenario"] else None, other_scenarios=others,
-        status=scoring.status_for(contacts[0]["outcome"] if contacts else None), rules=scoring.CONTACT_RULES,
+        status=status, rules=scoring.CONTACT_RULES,
+        open_fu=con.execute(FU_SQL + " AND f.status = 'open' AND f.CUSTOMER_NO = ? ORDER BY f.due_date", (cid,)).fetchall(),
         next_due=date.fromisoformat(sc["next_due"]) if sc and sc["next_due"] else None,
         products=con.execute("SELECT * FROM products WHERE CUSTOMER_NO = ?", (cid,)).fetchall(),
         months=con.execute("SELECT * FROM customer_month WHERE CUSTOMER_NO = ? ORDER BY month", (cid,)).fetchall()[-12:],
         contacts=contacts, outcomes=OUTCOMES, actions=ACTIONS, tiers=scoring.TIERS, evaluation=evaluation, jev=jev,
-        brief=brief, brief_issues=json.loads(brief["issues"]) if brief else [], forecasts=forecasts, position=position,
-        slm_on=briefs.available(), slm_name=briefs.MODEL_NAME,
+        forecasts=forecasts, position=position, summary=scoring.summary(sc) if sc and sc["in_scope"] else None,
         in_sheet=bool(con.execute('SELECT 1 FROM retail_accounts WHERE "CUSTOMER_NO" = ?', (cid,)).fetchone()),
         ai_reasons=json.loads(sc["ai_reasons"]) if sc and sc["ai_reasons"] else [],
         new_lender=con.execute('SELECT probability, band FROM retail_scores WHERE "CUSTOMER_NO" = ? AND is_new = 1 '
                                'ORDER BY rowid DESC LIMIT 1', (cid,)).fetchone(),
-        jev_on=bool(evalagent.jev_key()), rule_tier=scoring.tier_for(sc["p_rule"], s) if sc and sc["in_scope"] else None)
+        jev_on=bool(evalagent.jev_key()), rule_tier=scoring.tier_for(sc["p_rule"], s) if sc and sc["in_scope"] else None,
+        control=scoring.in_control(cid, s))
 
 
 @app.post("/customer/<cid>/contact")
@@ -716,42 +801,37 @@ def customer(cid):
 def log_contact(cid):
     con = db()
     _customer_or_404(con, cid)
+    if scoring.in_control(cid, load_settings(con)):
+        flash(f"{cid} is in the control group: do not contact. No contact was logged.")
+        return redirect(url_for("customer", cid=cid))
     f = request.form
     if f.get("outcome") not in OUTCOMES or f.get("action") not in ACTIONS:
         abort(400)
     disputed = f.get("disputed_reason") or None
     if disputed and disputed not in scoring.SIGNALS:
         abort(400)
-    con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, disputed_reason, notes) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (cid, g.user["id"], now(), f["outcome"], f["action"], int(f["outcome"] == "Reached - plan agreed"),
-                 disputed, f.get("notes", "").strip()[:1000]))
+    promised = None
+    if f.get("promise_date"):  # optional, customer page: the date the client promised to pay
+        try:
+            promised = date.fromisoformat(f["promise_date"])
+        except ValueError:
+            abort(400)
+        if not 0 <= (promised - date.today()).days <= 90:
+            flash("Choose a promised date from today up to 90 days ahead. No contact was logged.")
+            return redirect(url_for("customer", cid=cid))
+    cur = con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, disputed_reason, notes) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (cid, g.user["id"], now(), f["outcome"], f["action"], int(f["outcome"] == "Reached - plan agreed"),
+                       disputed, f.get("notes", "").strip()[:1000]))
+    followups.on_contact(con, cid, f["outcome"], g.user["id"], promised, source=("contact", cur.lastrowid))
     audit(con, "log contact", f"{cid}: {f['outcome']}")
     con.commit()
+    back = f.get("next", "")
+    if back.startswith("/alerts"):  # one-click outcome from the Alerts list: stay on the list (own paths only)
+        flash(f"{cid}: {scoring.status_for(f['outcome'])} ({f['outcome']}).")
+        return redirect(back)
     flash("Contact logged.")
     return redirect(url_for("customer", cid=cid))
-
-
-@app.post("/customer/<cid>/brief")
-@login_required()
-def customer_brief(cid):
-    con = db()
-    _customer_or_404(con, cid)
-    check = write_brief(con, cid, load_settings(con))
-    if check:
-        audit(con, "write brief", f"{cid}: {check['verdict']} ({check['score']})")
-        flash(f"Brief written. Eval Agent: {check['verdict']} ({check['score']}/100).")
-    con.commit()
-    return redirect(url_for("customer", cid=cid) + "#brief")
-
-
-@app.post("/briefs/run")
-@login_required("lead", "risk")
-def briefs_run():
-    con = db()
-    flash("Writing briefs for every High and Medium alert in the background. This page shows the progress."
-          if start_brief_job(con, g.user["id"]) else "Briefs are already being written.")
-    return redirect(url_for("settings", tab="eval", show="briefs"))
 
 
 @app.post("/customer/<cid>/override")
@@ -777,6 +857,8 @@ def settings():
     con, tab = db(), request.args.get("tab")
     if tab == "eval":  # every role: collectors see their own customers only
         return render_template("settings.html", tab="eval", **_eval_context(con))
+    if tab == "appearance":  # every role: a personal choice
+        return render_template("settings.html", tab="appearance")
     if g.user["role"] == "collector":  # collectors' Settings holds the Eval Agent only
         if tab or request.method == "POST":
             abort(403)
@@ -792,6 +874,12 @@ def settings():
             return redirect(url_for("settings"))
         if not 0 < new["tier_watch"] < new["tier_medium"] < new["tier_high"] < 1:
             flash("Tier thresholds must satisfy 0 < Watch < Medium < High < 1.")
+            return redirect(url_for("settings"))
+        if new["control_on"] not in (0, 1) or not 0 <= new["control_share"] <= 0.5:
+            flash("Control group: on must be 0 or 1, and the share between 0 and 0.5.")
+            return redirect(url_for("settings"))
+        if not (1 <= new["promise_days"] <= 90 and 1 <= new["retry_days"] <= 30):
+            flash("Follow-up: promise days must be 1 to 90 and retry days 1 to 30.")
             return redirect(url_for("settings"))
         changed = {k: (old[k], v) for k, v in new.items() if old.get(k) != v}
         for k, (_, v) in changed.items():
@@ -813,10 +901,90 @@ def settings():
     groups = {}
     for r in con.execute("SELECT * FROM settings"):
         groups.setdefault(r["grp"], []).append(r)
+    sheets = sorted(((d, n) for d, n in con.execute(
+        'SELECT "REPORT_DATE", COUNT(*) FROM retail_accounts GROUP BY 1')), key=lambda x: retail.parse_date(x[0]) or date.min)
     return render_template("settings.html", groups=groups, jev_on=bool(evalagent.jev_key()),
                            awn_mode=awn.mode(), awn_url=awn.config().get("url"), awn_key=awn.masked_key(),
                            jev_masked=evalagent.masked_key(), jev_source=evalagent.key_source(),
-                           jev_test=session.pop("jev_test", None))
+                           jev_test=session.pop("jev_test", None), sheets=sheets, job=IMPORT_JOB,
+                           dg=digest.public_config(), dg_ready=digest.configured(digest.config()),
+                           dg_preview=digest.digest(con, request.url_root) if request.args.get("preview") == "digest" else None)
+
+
+@app.post("/settings/digest")
+@login_required("risk")
+def digest_settings():
+    """Save, test or remove the daily digest delivery. Passwords and webhook URLs are never shown back or logged."""
+    con, action = db(), request.form.get("action")
+    if action == "save":
+        conf, err = digest.from_form(request.form, digest.config())
+        if err:
+            flash(err)
+        else:
+            digest.save_config(conf)
+            audit(con, "digest settings saved", f"{conf['method']}, {'on' if conf['on'] else 'off'}")
+            flash("Daily digest settings saved." + ("" if conf["on"] else " It is off: nothing is sent."))
+    elif action == "test":
+        conf = digest.config()
+        if not digest.configured(conf):
+            flash("Configure SMTP or a Teams webhook first.")
+        else:
+            try:
+                digest.send(conf, digest.digest(con, request.url_root), test=True)
+                audit(con, "digest test sent", conf["method"])
+                flash("Test digest sent.")
+            except RuntimeError as e:
+                audit(con, "digest test failed", str(e)[:120])
+                flash(f"Test failed: {e}")
+    elif action == "clear":
+        digest.clear_config()
+        audit(con, "digest settings removed")
+        flash("Daily digest delivery removed.")
+    else:
+        abort(400)
+    con.commit()
+    return redirect(url_for("settings") + "#digest")
+
+
+THEMES = ("light", "dark")
+
+
+@app.post("/settings/theme")
+@login_required()
+def set_theme():
+    """Settings -> Appearance: each user's own choice, saved to their account (Light is the default)."""
+    choice = request.form.get("theme")
+    if choice not in THEMES:
+        abort(400)
+    con = db()
+    con.execute("UPDATE users SET theme = ? WHERE id = ?", (choice, g.user["id"]))
+    audit(con, "appearance", choice)
+    con.commit()
+    flash(i18n.t("Appearance saved.", session.get("lang", "en")))
+    return redirect(url_for("settings", tab="appearance"))
+
+
+@app.post("/settings/import")
+@login_required("risk")
+def import_sheet():
+    """Monthly upload of the Retail DATA sheet (CSV with the sheet's own columns), imported in the background."""
+    f = request.files.get("sheet")
+    if IMPORT_JOB["running"]:
+        flash("An import is already running; wait for it to finish.")
+    elif not f or not f.filename.lower().endswith(".csv"):
+        flash("Choose the Retail DATA sheet saved as CSV (.csv).")
+    else:
+        folder = os.path.join(os.path.dirname(DB_PATH), "uploads")  # beside the database in use, never in the web root
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"retail-{datetime.now():%Y%m%d-%H%M%S}.csv")  # our name, never theirs
+        f.save(path)
+        con = db()
+        audit(con, "upload retail data", f"{os.path.getsize(path):,} bytes")
+        con.commit()
+        IMPORT_JOB.update(running=True, step="Starting…", error=None, done=None, by=g.user["name"])
+        threading.Thread(target=_import_job, args=(path, g.user["id"]), daemon=True).start()
+        flash("Upload received. Nabd is importing, retraining and re-scoring in the background (about a minute).")
+    return redirect(url_for("settings") + "#import")
 
 
 @app.post("/rescore")
@@ -827,40 +995,48 @@ def rescore():
     audit(con, "re-score", json.dumps(counts))
     con.commit()
     flash("Re-scored: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
-    return redirect(url_for("monitoring"))
+    return redirect(url_for("insights_page") + "#health")
 
 
 @app.route("/monitoring")
 @login_required("lead", "risk")
 def monitoring():
-    con = db()
-    scores = con.execute("SELECT * FROM scores").fetchall()
-    in_scope = [r for r in scores if r["in_scope"]]
-    tiers = {t: sum(1 for r in in_scope if (r["override_tier"] or r["tier"]) == t) for t in scoring.TIERS}
+    """The Monitoring tab is now the Portfolio health card on Insights; old links land there."""
+    return redirect(url_for("insights_page") + "#health")
+
+
+def _health(con, rows, where="", args=()):
+    """Portfolio health: tier mix, signals firing, contact outcomes (30 days), overrides and disputes.
+    rows: the in-scope clients from _alerts; where/args: the same customers filter for the contact counts."""
     freq = {}
-    for r in in_scope:
-        for c in json.loads(r["codes"]):
+    for r in rows:
+        for c in r["codes"]:
             freq[c] = freq.get(c, 0) + 1
     since = (datetime.now() - timedelta(days=30)).isoformat()
-    outcomes = con.execute("SELECT outcome, COUNT(*) n FROM contacts WHERE at >= ? GROUP BY outcome ORDER BY n DESC",
-                           (since,)).fetchall()
-    disputes = con.execute("SELECT disputed_reason code, COUNT(*) n FROM contacts WHERE disputed_reason IS NOT NULL "
-                           "GROUP BY disputed_reason ORDER BY n DESC").fetchall()
-    return render_template(
-        "monitoring.html", total=len(scores), in_scope=len(in_scope), tiers=tiers,
-        out_scope=len(scores) - len(in_scope), overrides=sum(1 for r in in_scope if r["override_tier"]),
-        freq=sorted(freq.items(), key=lambda x: -x[1]), outcomes=outcomes, disputes=disputes,
-        scored_at=_scored_at(con),
-        months=con.execute("SELECT MIN(month), MAX(month), COUNT(DISTINCT month) FROM customer_month").fetchone())
+    mine = f"CUSTOMER_NO IN (SELECT c.CUSTOMER_NO FROM customers c WHERE 1 = 1{where})"
+    return {"in_scope": len(rows),
+            "tiers": {t: sum(1 for r in rows if r["tier"] == t) for t in scoring.TIERS},
+            "signals": sorted(freq.items(), key=lambda x: -x[1])[:5],
+            "outcomes": con.execute(f"SELECT outcome, COUNT(*) n FROM contacts WHERE at >= ? AND {mine} "
+                                    "GROUP BY outcome ORDER BY n DESC", (since, *args)).fetchall(),
+            "overrides": sum(1 for r in rows if r["overridden"]),
+            "disputes": con.execute(f"SELECT COUNT(*) FROM contacts WHERE disputed_reason IS NOT NULL AND {mine}",
+                                    args).fetchone()[0]}
 
 
 @app.route("/insights")
 @login_required("lead", "risk")
 def insights_page():
     con = db()
+    s, filt = load_settings(con), _filters(con)
+    where, args = _cust_where(filt)
+    rows = _alerts(con, date.today(), filt)
     bundle = ml.load(MODEL_PATH)
-    data = insights.build(con, _alerts(con, date.today()), bundle["meta"] if bundle else None, load_settings(con))
+    data = insights.build(con, rows, bundle["meta"] if bundle else None, s, scope=(where, args))
+    sheets = con.execute('SELECT COUNT(DISTINCT "REPORT_DATE") FROM retail_accounts').fetchone()[0]
     return render_template("insights.html", d=data, scored_at=_scored_at(con), nl=_new_lenders(con),
+                           health=_health(con, rows, where, args), roi=_roi_data(con), fu=followups.stats(con, where, args),
+                           effect=insights.control_effect(con, s, sheets, where, args),
                            sheet_date=lambda iso: retail.sheet_date(date.fromisoformat(iso)))
 
 
@@ -904,57 +1080,6 @@ def _eval_rows(con):
     return rows
 
 
-def _honest_rates(con, brief_rows):
-    """Brief accuracy without the safety nets: first drafts, after rewrite, replacements, and human spot-checks."""
-    model = [b for b in brief_rows if b["first_verdict"] is not None]  # briefs the language model actually wrote
-    n = len(model)
-    pct = lambda k: round(100 * k / n) if n else None  # noqa: E731
-    first_ok = sum(b["first_verdict"] == "Accurate" for b in model)
-    after_ok = sum(b["verdict"] == "Accurate" and not b["replaced"] for b in model)
-    replaced = sum(b["replaced"] for b in model)
-    # Human ratings count for every brief ever reviewed (rewriting briefs must not erase the spot-check history).
-    customers = {b["CUSTOMER_NO"] for b in brief_rows}
-    reviews = [r for r in con.execute("SELECT r.correct, r.useful, b.verdict, b.CUSTOMER_NO FROM brief_reviews r "
-                                      "JOIN briefs b ON b.id = r.brief_id") if r["CUSTOMER_NO"] in customers]
-    h = len(reviews)
-    return {
-        "model_n": n, "first_ok": first_ok, "first_pct": pct(first_ok), "after_ok": after_ok, "after_pct": pct(after_ok),
-        "replaced": replaced, "replaced_pct": pct(replaced),
-        "shown_n": len(brief_rows), "shown_ok": sum(b["verdict"] == "Accurate" for b in brief_rows),
-        "human_n": h, "human_yes": sum(r["correct"] == "yes" for r in reviews),
-        "human_partly": sum(r["correct"] == "partly" for r in reviews), "human_no": sum(r["correct"] == "no" for r in reviews),
-        "human_pct": round(100 * sum(r["correct"] == "yes" for r in reviews) / h) if h else None,
-        "useful_pct": round(100 * sum(r["useful"] for r in reviews) / h) if h else None,
-        "missed": sum(r["verdict"] == "Accurate" and r["correct"] != "yes" for r in reviews),
-    }
-
-
-def _spot_sample(con, brief_rows, size=5):
-    """Up to 5 briefs nobody has reviewed yet, a fresh random pick each day (the same all day, so it can be shared)."""
-    import random
-    reviewed = {r[0] for r in con.execute("SELECT brief_id FROM brief_reviews")}
-    pool = [b for b in brief_rows if b["id"] not in reviewed]
-    random.Random(date.today().isoformat()).shuffle(pool)
-    return pool[:size]
-
-
-@app.post("/briefs/<int:bid>/review")
-@login_required("lead", "risk")
-def brief_review(bid):
-    con = db()
-    if not con.execute("SELECT 1 FROM briefs WHERE id = ?", (bid,)).fetchone():
-        abort(404)
-    correct, useful = request.form.get("correct"), request.form.get("useful")
-    if correct not in ("yes", "partly", "no") or useful not in ("1", "0"):
-        abort(400)
-    con.execute("INSERT INTO brief_reviews (brief_id, user_id, at, correct, useful, note) VALUES (?, ?, ?, ?, ?, ?)",
-                (bid, g.user["id"], now(), correct, int(useful), request.form.get("note", "").strip()[:500]))
-    audit(con, "spot-check brief", f"brief {bid}: correct={correct}, useful={useful}")
-    con.commit()
-    flash("Spot-check saved.")
-    return redirect(url_for("settings", tab="eval", show="briefs") + "#spot")
-
-
 @app.route("/eval")
 @login_required()
 def eval_page():
@@ -965,19 +1090,11 @@ def eval_page():
 def _eval_context(con):
     show = request.args.get("show", "flagged")
     rows = _eval_rows(con)
-    mine = {r["CUSTOMER_NO"] for r in rows}  # customers this user can see
     counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("Agree", "Review", "Disagree")}
     if show == "flagged":
         rows = [r for r in rows if r["verdict"] != "Agree"]
     order = {"Disagree": 0, "Review": 1, "Agree": 2}
     rows.sort(key=lambda r: (order[r["verdict"]], scoring.TIERS.index(r["tier"]), -(r["p"] or 0)))
-    # Briefs: the latest one per customer this user can see, worst first
-    brief_rows = [b for b in con.execute(
-        "SELECT * FROM briefs WHERE id IN (SELECT MAX(id) FROM briefs GROUP BY CUSTOMER_NO) ORDER BY score, at DESC")
-        if b["CUSTOMER_NO"] in mine]
-    brief_counts = {v: sum(1 for b in brief_rows if b["verdict"] == v) for v in ("Accurate", "Needs review", "Inaccurate")}
-    honest = _honest_rates(con, brief_rows)
-    spot = _spot_sample(con, brief_rows) if g.user["role"] in ("lead", "risk") else []
     # Model accuracy: the main model and each scenario model, graded on unseen months
     bundle = ml.load(MODEL_PATH)
     meta = bundle["meta"] if bundle else None
@@ -990,8 +1107,7 @@ def _eval_context(con):
             auc = m.get("auc")
             models.append((scoring.SCENARIOS[k]["title"], auc, m.get("capture_top10"), *evalagent.model_grade(auc)))
     return dict(rows=rows[:QUEUE_LIMIT], counts=counts, show=show, total=sum(counts.values()),
-                jev_on=bool(evalagent.jev_key()), brief_rows=brief_rows, brief_counts=brief_counts, honest=honest, spot=spot,
-                job=BRIEF_JOB, models=models, meta=meta, slm_on=briefs.available(), slm_name=briefs.MODEL_NAME)
+                jev_on=bool(evalagent.jev_key()), models=models, meta=meta)
 
 
 @app.post("/eval/jev-connection")
@@ -1067,13 +1183,15 @@ def eval_jev(cid):
 @app.route("/actions")
 @login_required()
 def actions_page():
-    con, show = db(), request.args.get("show", "all")
+    """The Action Log is now Follow-up -> Awn calls (simulated); old links land there."""
+    return redirect(url_for("followups_page", tab="awn", **({"show": request.args["show"]} if "show" in request.args else {})))
+
+
+def _awn_context(con, where, args):
+    """Everything the Awn calls sub-tab shows: Awn's calls, SMS and hand-offs for the user's clients (where/args)."""
+    show = request.args.get("show", "all")
     sql = ("SELECT a.*, c.CUSTOMER_NAME1, c.assigned_to, u.name AS handler FROM action_log a JOIN customers c ON c.CUSTOMER_NO = a.CUSTOMER_NO "
-           "LEFT JOIN users u ON u.id = a.handled_by")
-    args = ()
-    if g.user["role"] == "collector":
-        sql += " WHERE c.assigned_to = ?"
-        args = (g.user["id"],)
+           "LEFT JOIN users u ON u.id = a.handled_by WHERE 1 = 1" + where)
     rows = con.execute(sql + " ORDER BY a.id DESC LIMIT 500", args).fetchall()
     n = lambda f: sum(1 for r in rows if f(r))  # noqa: E731
     calls = [r for r in rows if r["channel"] == "call" and r["status"] != "Failed"]
@@ -1089,8 +1207,101 @@ def actions_page():
         rows = [r for r in rows if filters[show](r)]
     s = load_settings(con)
     preview = {w: len(awn_candidates(con, s, w)) for w in ("tomorrow", "week")} if g.user["role"] in ("lead", "risk") else {}
-    return render_template("actions.html", rows=rows, stats=stats, show=show, mode=awn.mode(), preview=preview,
-                           days_before=int(s["awn_days_before"]), outcomes=OUTCOMES)
+    return dict(rows=rows, stats=stats, show=show, mode=awn.mode(), preview=preview,
+                days_before=int(s["awn_days_before"]), outcomes=OUTCOMES)
+
+
+FU_TABS = ("today", "upcoming", "closed", "awn")
+FU_SQL = """SELECT f.*, c.CUSTOMER_NAME1, c.BRANCH_NAME, c.RM_DESC, sc.in_scope, COALESCE(sc.override_tier, sc.tier) AS tier,
+                   cb.name AS by_name, xb.name AS closer,
+                   COALESCE(ct.outcome, 'Awn: ' || REPLACE(al.outcome, '_', ' ')) AS src_outcome
+            FROM followups f JOIN customers c ON c.CUSTOMER_NO = f.CUSTOMER_NO
+            LEFT JOIN scores sc ON sc.CUSTOMER_NO = f.CUSTOMER_NO
+            LEFT JOIN users cb ON cb.id = f.created_by LEFT JOIN users xb ON xb.id = f.closed_by
+            LEFT JOIN contacts ct ON f.source_type = 'contact' AND ct.id = f.source_id
+            LEFT JOIN action_log al ON f.source_type = 'action' AND al.id = f.source_id
+            WHERE 1 = 1"""
+
+
+def _followup_rows(con, tab, where, args, today):
+    """Today: open and due today or overdue (overdue first). Upcoming: open, due later. Closed: the last 30 days."""
+    day = today.isoformat()
+    cond, order, extra = {
+        "today": (" AND f.status = 'open' AND f.due_date <= ?", "f.due_date, f.id", [day]),
+        "upcoming": (" AND f.status = 'open' AND f.due_date > ?", "f.due_date, f.id", [day]),
+        "closed": (" AND f.status = 'closed' AND f.closed_at >= ?", "f.closed_at DESC, f.id DESC",
+                   [(datetime.now() - timedelta(days=30)).isoformat()]),
+    }[tab]
+    # ponytail: one page of 500 tasks; a big team needs paging or per-branch views
+    return con.execute(f"{FU_SQL}{cond}{where} ORDER BY {order} LIMIT 500", extra + list(args)).fetchall()
+
+
+@app.route("/followups")
+@login_required()
+def followups_page():
+    """Follow-up: every promise, call-back, plan check and escalation until it is kept, broken or done."""
+    con, today = db(), date.today()
+    tab = request.args.get("tab") if request.args.get("tab") in FU_TABS else "today"
+    where, args = _cust_where(_filters(con))
+    ctx = _awn_context(con, where, args) if tab == "awn" else {"rows": _followup_rows(con, tab, where, args, today)}
+    return render_template("followups.html", tab=tab, today=today.isoformat(), fu=followups.stats(con, where, args, today),
+                           **ctx)
+
+
+FU_CSV = ["CUSTOMER_NO", "CUSTOMER_NAME1", "BRANCH_NAME", "RM_DESC", "Task", "What to do", "Due date", "Status", "Result",
+          "From (outcome)", "By", "Created", "Closed", "Risk tier"]
+
+
+@app.route("/followups/export.csv")
+@login_required()
+def export_followups():
+    """The current Follow-up list as CSV (same escaping, BOM and audit as the Alerts export). Collectors: own clients."""
+    con, today = db(), date.today()
+    tab = request.args.get("tab") if request.args.get("tab") in FU_TABS[:3] else "today"
+    filt = _filters(con)
+    rows = _followup_rows(con, tab, *_cust_where(filt), today)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(FU_CSV)
+    for r in rows:
+        w.writerow([_csv_cell(v) for v in [
+            r["CUSTOMER_NO"], r["CUSTOMER_NAME1"], r["BRANCH_NAME"], r["RM_DESC"], followups.KINDS[r["kind"]][0],
+            followups.KINDS[r["kind"]][1], r["due_date"], r["status"], followups.RESULTS.get(r["result"], r["result"] or ""),
+            r["src_outcome"], r["by_name"], r["created_at"], r["closed_at"], r["tier"] or ("Past due" if r["in_scope"] == 0 else "")]])
+    audit(con, "export follow-ups", json.dumps({"tab": tab, **filt, "rows": len(rows)}))
+    con.commit()
+    return Response("﻿" + buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="nabd-follow-ups-{today.isoformat()}.csv"'})
+
+
+@app.post("/followups/<int:fid>/close")
+@login_required("collector", "lead")
+def followup_close(fid):
+    """Staff close a task with the result its kind allows. Collectors: own clients only; escalations: team leads."""
+    con = db()
+    f = con.execute("SELECT * FROM followups WHERE id = ? AND status = 'open'", (fid,)).fetchone()
+    if not f:
+        abort(404)
+    _customer_or_404(con, f["CUSTOMER_NO"])
+    result, note = request.form.get("result"), request.form.get("note", "").strip()[:500] or None
+    if result not in followups.CLOSE[f["kind"]] or (f["kind"] == "escalation" and g.user["role"] != "lead"):
+        abort(400 if result not in followups.CLOSE[f["kind"]] else 403)
+    if result == "later":  # retry: not reached again, try in retry_days
+        due = (date.today() + timedelta(days=int(load_settings(con)["retry_days"]))).isoformat()
+        con.execute("UPDATE followups SET due_date = ?, note = COALESCE(?, note) WHERE id = ?", (due, note, fid))
+        audit(con, "follow-up moved", f"{f['CUSTOMER_NO']}: {f['kind']} to {due}")
+        flash(f"{f['CUSTOMER_NO']}: call again on {due}.")
+    else:
+        con.execute("UPDATE followups SET status = 'closed', result = ?, closed_at = ?, closed_by = ?, note = COALESCE(?, note) "
+                    "WHERE id = ?", (result, now(), g.user["id"], note, fid))
+        if f["kind"] == "awn_handoff" and f["source_type"] == "action":  # keep the Awn log in step
+            con.execute("UPDATE action_log SET status = 'Handled', handled_by = ?, handled_at = ?, handled_note = ? "
+                        "WHERE id = ? AND status = 'Awaiting human'", (g.user["id"], now(), note, f["source_id"]))
+        audit(con, "close follow-up", f"{f['CUSTOMER_NO']}: {f['kind']} -> {result}")
+        flash(f"{f['CUSTOMER_NO']}: {followups.KINDS[f['kind']][0]} closed ({followups.RESULTS[result]}).")
+    con.commit()
+    back = request.form.get("next", "")
+    return redirect(back if back.startswith("/followups") else url_for("followups_page"))
 
 
 @app.post("/actions/run")
@@ -1101,7 +1312,7 @@ def actions_run():
     counts = run_awn(con, window)
     flash(f"Awn ({awn.mode()}) finished: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items())
                                               or "no customers to contact in this window") + ".")
-    return redirect(url_for("actions_page"))
+    return redirect(url_for("followups_page", tab="awn"))
 
 
 @app.post("/actions/<int:aid>/handled")
@@ -1118,13 +1329,16 @@ def action_handled(aid):
     note = request.form.get("note", "").strip()[:500]
     con.execute("UPDATE action_log SET status = 'Handled', handled_by = ?, handled_at = ?, handled_note = ? WHERE id = ?",
                 (g.user["id"], now(), note, aid))
-    con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (a["CUSTOMER_NO"], g.user["id"], now(), outcome, "Supportive call", int(outcome == "Reached - plan agreed"),
-                 f"Call-back after Awn transfer: {note}"))
+    cur = con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (a["CUSTOMER_NO"], g.user["id"], now(), outcome, "Supportive call", int(outcome == "Reached - plan agreed"),
+                       f"Call-back after Awn transfer: {note}"))
+    con.execute("UPDATE followups SET status = 'closed', result = 'done', closed_at = ?, closed_by = ?, note = ? "
+                "WHERE status = 'open' AND source_type = 'action' AND source_id = ?", (now(), g.user["id"], note or None, aid))
+    followups.on_contact(con, a["CUSTOMER_NO"], outcome, g.user["id"], source=("contact", cur.lastrowid))
     audit(con, "Awn hand-off handled", f"{a['CUSTOMER_NO']}: {outcome}")
     con.commit()
     flash("Hand-off marked as handled and logged in the contact history.")
-    return redirect(url_for("actions_page", show="awaiting"))
+    return redirect(url_for("followups_page", tab="awn", show="awaiting"))
 
 
 @app.post("/settings/awn")
@@ -1149,25 +1363,59 @@ def awn_settings():
     return redirect(url_for("settings") + "#awn")
 
 
-def run_retail(con, path):
-    """Import a Retail DATA sheet, retrain the new-client model on it and score every financed client."""
+def run_retail(con, path, user_id=0, say=click.echo):
+    """Import a Retail DATA sheet, retrain both models on it and score every financed client.
+
+    First sheet after demo data: the sheet's clients replace the demo customers (and their history).
+    Every later sheet (the monthly upload): clients are updated in place, so contact history, overrides, collector
+    assignments and last month's risk level are kept, and each alert shows how its risk moved since the last sheet.
+    """
+    say("Reading the sheet…")
     n, dates = retail.import_csv(con, path)
+    say("Training the new-lender model…")
     meta = retail.train(con, RETAIL_MODEL_PATH)
     new, total = retail.score(con, RETAIL_MODEL_PATH)
-    # The sheet's clients become Nabd's customers on every tab (the demo customers and their history go).
-    con.executescript("PRAGMA foreign_keys = OFF;" + "".join(f"DROP TABLE IF EXISTS {t};" for t in DATA_TABLES if t != "settings")
-                      + "PRAGMA foreign_keys = ON;")
-    init_db(con)
+    demo = con.execute("SELECT 1 FROM customer_month LIMIT 1").fetchone() or con.execute(
+        'SELECT 1 FROM customers c WHERE NOT EXISTS (SELECT 1 FROM retail_accounts r WHERE r."CUSTOMER_NO" = c.CUSTOMER_NO) '
+        'LIMIT 1').fetchone()
+    if demo:  # demo customers and their history go; the sheet's clients take their place
+        con.executescript("PRAGMA foreign_keys = OFF;" + "".join(f"DROP TABLE IF EXISTS {t};" for t in DATA_TABLES if t != "settings")
+                          + "PRAGMA foreign_keys = ON;")
+        init_db(con)
     collectors = [r[0] for r in con.execute("SELECT id FROM users WHERE role = 'collector' AND username != 'awn' ORDER BY id")]
+    say("Updating clients and facilities…")
     retail.load_into_nabd(con, collectors)
+    fill_demo_phones(con)  # the sheet has no mobile numbers: stable 070 demo numbers until the core system's feed
+    say("Training the early-warning model…")
     ew = retail.train_early_warning(con, MODEL_PATH)
+    say("Scoring every client…")
     run_scoring(con)
-    click.echo(f"Early-warning model on the portfolio: AUC {ew['deployed_oot']['auc']:.3f} on held-out clients "
-               f"(benchmark {ew['candidates'][next(k for k in ew['candidates'] if k.startswith('Benchmark'))]['auc']:.3f}).")
-    audit(con, "import retail data", f"{n:,} rows, report {', '.join(dates)}; new-client model AUC "
-          f"{meta['test']['auc']:.3f} on {meta['test_year']} starts", user_id=g.user["id"] if g.get("user") else 0)
+    say(f"Early-warning model on the portfolio: AUC {ew['deployed_oot']['auc']:.3f} on held-out clients "
+        f"(benchmark {ew['candidates'][next(k for k in ew['candidates'] if k.startswith('Benchmark'))]['auc']:.3f}).")
+    audit(con, "import retail data", f"{n:,} rows, report {', '.join(dates)}{' (replaced demo data)' if demo else ''}; "
+          f"new-client model AUC {meta['test']['auc']:.3f} on {meta['test_year']} starts", user_id=user_id)
     con.commit()
     return n, dates, meta, new, total
+
+
+IMPORT_JOB = {"running": False, "step": "", "error": None, "done": None, "by": None}
+
+
+def _import_job(path, user_id):
+    """The monthly upload, in the background: the page stays usable and shows progress."""
+    con = connect()
+    try:
+        n, dates, *_ = run_retail(con, path, user_id=user_id, say=lambda m: IMPORT_JOB.update(step=m))
+        IMPORT_JOB.update(done=f"Imported {n:,} rows for REPORT_DATE {', '.join(dates)}: retrained and re-scored.")
+    except Exception as e:  # shown in Settings; the previous month's data stays in place
+        IMPORT_JOB.update(error=str(e)[:300])
+    finally:
+        IMPORT_JOB["running"] = False
+        con.close()
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 @app.route("/calendar")
@@ -1177,11 +1425,11 @@ def due_calendar():
     con = db()
     report = retail.latest_report(con)
     rep = retail.parse_date(report) if report else date.today()
-    own = " WHERE c.assigned_to = ?" if g.user["role"] == "collector" else ""
+    where, args = _cust_where(_filters(con))
     loans = [x for x in (duecal.loan(p, rep, retail.parse_date) for p in con.execute(
         "SELECT p.*, c.CUSTOMER_NAME1, COALESCE(sc.override_tier, sc.tier) AS tier FROM products p "
-        "JOIN customers c ON c.CUSTOMER_NO = p.CUSTOMER_NO LEFT JOIN scores sc ON sc.CUSTOMER_NO = p.CUSTOMER_NO" + own,
-        (g.user["id"],) if own else ())) if x]
+        "JOIN customers c ON c.CUSTOMER_NO = p.CUSTOMER_NO LEFT JOIN scores sc ON sc.CUSTOMER_NO = p.CUSTOMER_NO "
+        "WHERE 1 = 1" + where, args)) if x]
     view = request.args.get("view", "month") if request.args.get("view") in ("day", "month", "year") else "month"
     try:
         y = int(request.args.get("y", rep.year))
@@ -1209,6 +1457,8 @@ def due_calendar():
         ctx["heat"] = {k: min(4, int(a["amount"] / top * 4.999)) for k, a in ctx["days"].items()}
         p, n = (sel.replace(day=1) - timedelta(days=1)), (sel.replace(day=28) + timedelta(days=4))
         ctx["prev"], ctx["next"] = dict(view="month", y=p.year, m=p.month), dict(view="month", y=n.year, m=n.month)
+    for k in ("prev", "next"):
+        ctx[k].update({k2: v for k2, v in g.filt.items() if v})  # keep the Branch / RM filter while paging
     return render_template("calendar.html", **ctx)
 
 
@@ -1327,10 +1577,10 @@ def import_retail_cmd(path):
     """Import the Retail DATA sheet (CSV, the sheet's own columns), retrain the new-client model and score."""
     con = connect()
     init_db(con)
-    n, dates, meta, new, total = run_retail(con, path)
+    n, dates, meta, new, total = run_retail(con, path)  # noqa: the CLI path is the same as the Settings upload
     t = meta["test"]
     click.echo(f"Imported {n:,} rows (report {', '.join(dates)}). Learned from {meta['rows']:,} clients who started "
-               f"{meta['train_years'][0]}-{meta['test_year']}; tested on {meta['test_year']} starts: AUC {t['auc']:.3f} "
+               f"{meta['train_years'][0]}–{str(meta['test_year']).split('–')[-1]}; tested on {meta['test_year']} starts: AUC {t['auc']:.3f} "
                f"(product-line benchmark {t['benchmark_auc']:.3f}). Scored {total:,} financed clients, {new:,} of them new.")
 
 
@@ -1391,25 +1641,6 @@ def train_cmd(data_source):
     click.echo(f"Tiers: {counts}")
 
 
-@app.cli.command("briefs")
-def briefs_cmd():
-    """Write and check a brief for every High and Medium alert (run after the daily score)."""
-    con = connect()
-    s = load_settings(con)
-    ids = [r["CUSTOMER_NO"] for r in con.execute(
-        "SELECT CUSTOMER_NO FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium') "
-        "ORDER BY COALESCE(override_tier, tier) = 'High' DESC, probability DESC LIMIT ?", (BRIEF_BATCH,))]
-    counts = {}
-    for i, cid in enumerate(ids, 1):
-        v = write_brief(con, cid, s)["verdict"]
-        counts[v] = counts.get(v, 0) + 1
-        con.commit()
-        click.echo(f"{i}/{len(ids)} {cid}: {v}")
-    audit(con, "write briefs", json.dumps(counts), user_id=0)
-    con.commit()
-    click.echo(f"Briefs: {counts}")
-
-
 @app.cli.command("awn-run")
 @click.option("--window", default="tomorrow", type=click.Choice(["tomorrow", "week"]))
 def awn_run_cmd(window):
@@ -1426,6 +1657,26 @@ def score_cmd():
     audit(con, "scheduled score", json.dumps(counts), user_id=0)
     con.commit()
     click.echo(f"Scored. Tiers: {counts}")
+
+
+@app.cli.command("digest")
+def digest_cmd():
+    """Daily digest (Windows Task Scheduler): sends it when on and configured in Settings, otherwise prints it."""
+    con, conf = connect(), digest.config()
+    d = digest.digest(con, conf.get("link") or "http://127.0.0.1:5000/")
+    if not (conf.get("on") and digest.configured(conf)):
+        click.echo(d["text"])
+        click.echo("(Not sent: the daily digest is off or not configured in Settings.)")
+        return
+    try:
+        digest.send(conf, d)
+    except RuntimeError as e:
+        audit(con, "digest failed", str(e)[:120], user_id=0)
+        con.commit()
+        raise click.ClickException(str(e))
+    audit(con, "digest sent", conf["method"], user_id=0)
+    con.commit()
+    click.echo(f"Digest sent by {conf['method']}.")
 
 
 @app.cli.command("add-user")

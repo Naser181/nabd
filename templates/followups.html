@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ t('Follow-up') }}{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>{{ t('Follow-up') }}</h1>
+  <p class="muted">{% if user.role == 'collector' %}{{ t('Your clients.') }} {% endif %}{{ t('Every promise, call-back, plan check and escalation, until it is kept, broken or done. The next monthly sheet closes the promises and plans it can check.') }}</p>
+</div>
+{% include "_filter.html" %}
+<div class="tiles">
+  <div class="tile t-medium" tabindex="0" data-tip="{{ t('Open follow-ups due today') }}"><b>{{ fu.due_today }}</b><span>{{ t('Due today') }}</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="{{ t('Open follow-ups past their due date: do these first') }}"><b>{{ fu.overdue }}</b><span>{{ t('Overdue') }}</span></div>
+  <div class="tile t-watch" tabindex="0" data-tip="{{ t('Promises kept ÷ (kept + broken), closed in the last 90 days') }}"><b>{{ '%.0f%%'|format(fu.kept_rate * 100) if fu.kept_rate is not none else '–' }}</b><span>{{ t('Promise-kept rate') }} ({{ fu.kept }}/{{ fu.kept + fu.broken }})</span></div>
+  <div class="tile" tabindex="0" data-tip="{{ t('Plans confirmed by staff or up to date on the next monthly sheet, last 90 days; broken plans in brackets') }}"><b>{{ fu.plans_ok }}</b><span>{{ t('Plans on track') }} ({{ fu.plans_broken }} {{ t('broken') }})</span></div>
+  <div class="tile" tabindex="0" data-tip="{{ t('Average days from a task being created to being closed, last 90 days') }}"><b>{{ '%.1f'|format(fu.avg_days) if fu.avg_days is not none else '–' }}</b><span>{{ t('Average days to close') }}</span></div>
+</div>
+<div class="list-bar">
+<nav class="tabs" aria-label="{{ t('Follow-up sections') }}">
+  {% for key, label, tip in (('today', 'Today', 'Due today or overdue, overdue first'), ('upcoming', 'Upcoming', 'Open follow-ups due after today'),
+                             ('closed', 'Closed', 'Closed in the last 30 days, with their results'),
+                             ('awn', 'Awn calls (simulated)', 'Every call and SMS by Awn, what customers said, and the solutions given')) %}
+  <a href="{{ url_for('followups_page', tab=key, **keep) }}" class="{{ 'on' if tab == key }}" data-tip="{{ t(tip) }}">{{ t(label) }}</a>{% endfor %}
+</nav>
+{% if tab != 'awn' %}<a class="export-link" href="{{ url_for('export_followups', tab=tab, **keep) }}" download data-tip="{{ t('Download this follow-up list as CSV. The export is recorded in the audit log.') }}">{{ t('Export (CSV)') }}</a>{% endif %}
+</div>
+
+{% if tab == 'awn' %}{% include "_awn.html" %}{% else %}
+<div class="scroll">
+<table class="fu-list">
+  <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>{{ t('Task') }}</th><th>{{ t('Due date') }}</th><th>{{ t('From') }}</th><th>{{ t('Risk') }}</th><th>{{ t('Action') if tab != 'closed' else t('Result') }}</th></tr></thead>
+  <tbody>
+  {% for f in rows %}
+  {% set title, todo = FU_KINDS[f.kind] %}
+  <tr id="f-{{ f.id }}" class="{{ 'row-high' if f.status == 'open' and f.due_date < today }}">
+    <td class="nowrap"><a href="{{ url_for('customer', cid=f.CUSTOMER_NO) }}" dir="ltr">{{ f.CUSTOMER_NO }}</a><div class="small muted">{{ f.CUSTOMER_NAME1 }}</div></td>
+    <td><b>{{ t(title) }}</b><div class="small muted">{{ t(todo) }}</div>{% if f.note %}<div class="small">{{ f.note }}</div>{% endif %}</td>
+    <td class="nowrap">{% if f.status == 'open' and f.due_date < today %}<span class="due-urgent">{{ f.due_date }}</span><div class="small due-urgent">{{ t('Overdue') }}</div>
+      {% else %}{{ f.due_date }}{% endif %}</td>
+    <td class="small">{{ f.src_outcome or '–' }}<div class="muted">{{ f.by_name or '–' }} · {{ f.created_at[:16].replace('T', ' ') }}</div></td>
+    <td>{% if f.tier %}<span class="pill t-{{ f.tier|lower }}">{{ t(f.tier) }}</span>{% elif f.in_scope == 0 %}<span class="muted small">{{ t('Past due') }}</span>{% else %}–{% endif %}</td>
+    <td class="small">{% if f.status == 'closed' %}<span class="status r-{{ f.result }}">{{ t(FU_RESULTS.get(f.result, f.result)) }}</span>
+        <div class="muted">{{ f.closer or t('Monthly sheet') }} · {{ f.closed_at[:16].replace('T', ' ') }}</div>
+      {% elif user.role in ('collector', 'lead') and (f.kind != 'escalation' or user.role == 'lead') %}
+      <div class="fu-actions" role="group" aria-label="{{ t('Close the follow-up for') }} {{ f.CUSTOMER_NO }}">
+        {% if f.kind == 'retry' %}<a class="button secondary" href="{{ url_for('customer', cid=f.CUSTOMER_NO) }}#log-contact" data-tip="{{ t('Open the contact form and log what the client said') }}">{{ t('Reached') }}</a>{% endif %}
+        <form method="post" action="{{ url_for('followup_close', fid=f.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+          {% if f.kind in ('escalation', 'awn_handoff') %}<input name="note" maxlength="500" placeholder="{{ t('Note (optional)') }}" aria-label="{{ t('Note (optional)') }}">{% endif %}
+          {% for res in FU_CLOSE[f.kind] %}
+          <button name="result" value="{{ res }}" class="{{ 'secondary' if res in ('broken', 'later') }}" data-tip="{{ t({'kept': 'The promised payment arrived: close as kept', 'broken': 'The payment did not arrive: the client goes back to the top of the call list', 'later': 'Still not reached: call again in a few days (Settings, retry days)', 'confirmed': 'The plan is set up in the core system: close as confirmed', 'done': 'Handled: close this task'}[res]) }}">{{ t({'kept': 'Kept', 'broken': 'Broken', 'later': 'Try again later', 'confirmed': 'Confirmed', 'done': 'Done'}[res]) }}</button>{% endfor %}
+        </form>
+      </div>
+      {% else %}<span class="muted">{{ t('Team lead') if f.kind == 'escalation' else '–' }}</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">{{ t('No follow-ups in this list.') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

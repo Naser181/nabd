@@ -1,9 +1,9 @@
-{# ROI section of the Dashboard (team leads and credit risk). Charts follow the dataviz rules; colours validated. #}
+{# ROI section: Insights (collapsed, as an estimate) and the Dashboard once Finance has confirmed the assumptions. Charts follow the dataviz rules; colours validated. #}
 {% if roi %}{% set r = roi.r %}{% set c = roi.chart %}
 <section class="roi" id="roi" aria-labelledby="roi-title">
   <div class="head">
-    <h2 id="roi-title" class="section-title">Return on investment <span class="muted small">estimate, per month</span></h2>
-    <p class="small">ROI = (benefits − costs) ÷ costs. Benefits are the missed payments Nabd and Awn are expected to prevent, valued at the collections cost and the credit loss each avoids. Costs are calls, SMS, staff call-backs, the platform and its build. Built on synthetic data and assumptions{% if user.role == 'risk' %} you can edit in <a href="{{ url_for('settings') }}">Settings → ROI assumptions</a>{% endif %}; the pilot's control group turns it into a measured figure.</p>
+    <h2 id="roi-title" class="section-title">Return on investment <span class="muted small">{{ 'per month, assumptions confirmed by Finance' if roi.confirmed else 'estimate, per month' }}</span></h2>
+    <p class="small">ROI = (benefits − costs) ÷ costs. Benefits are the missed payments Nabd and Awn are expected to prevent, valued at the collections cost and the credit loss each avoids. Costs are calls, SMS, staff call-backs, the platform and its build. Built on {{ 'assumptions Finance has confirmed' if roi.confirmed else 'placeholder assumptions not yet confirmed by Finance' }}{% if user.role == 'risk' %} (edit them in <a href="{{ url_for('settings') }}">Settings → ROI assumptions</a>){% endif %}; the pilot's control group turns it into a measured figure.</p>
   </div>
 
   <div class="tiles">

@@ -6,7 +6,6 @@ from datetime import date
 
 tmp = tempfile.mkdtemp()
 os.environ["NABD_DB"] = os.path.join(tmp, "test.db")
-os.environ["NABD_SLM"] = os.path.join(tmp, "no-model.gguf")  # template briefs: fast, no model file needed
 
 import scoring  # noqa: E402
 from app import app, connect  # noqa: E402
@@ -110,33 +109,23 @@ assert evalagent.ask_jev(state, "test-key") == {"verdict": "right", "confidence"
 assert sent["url"] == "https://api.typesafe.ai/v1/systemone" and sent["auth"] == "Bearer test-key"
 evalagent.urllib.request.urlopen = real_urlopen
 
-# 11. Brief accuracy check: catches invented numbers, wrong level, unknown topics, forbidden wording, omissions.
-BF = {"tier": "Medium", "chance_pct": 21, "changes": ["Paying only the card minimum", "Credit card close to its limit"],
-      "scenario": "Card under pressure", "forecasts": [], "next_amount": 54, "next_due": "02 December",
-      "days_left": 14, "first_step": "Call or send an SMS before the card due date"}
-good = ("This customer is still up to date, but they are paying only the card minimum and the card is close to its "
-        "limit. Nabd rates them Medium risk, with a 21% chance of missing a payment in the next 60 days. Their next "
-        "payment of 54 JOD is due on 02 December, in 14 days. Recommended first step: call or send an SMS before the card due date.")
-assert evalagent.check_brief(good, BF)["verdict"] == "Accurate"
-r = evalagent.check_brief("The customer has missed their next payment. Medium risk, 21%. 54 JOD on 02 December. "
-                          "Call or send an SMS before the card due date.", BF)
-assert r["verdict"] == "Inaccurate" and any("already missed" in i for i in r["issues"]), r
-r = evalagent.check_brief("High risk, 35% chance. Their salary was cut and a cheque bounced. They may default.", BF)
-assert r["score"] == 0 and {"Number not in the facts: 35", "Wrong risk level: says High, facts say Medium",
-                            "Forbidden wording: says 'default'"} <= set(r["issues"]), r
-r = evalagent.check_brief("This customer is up to date. 54 JOD is due on 02 December. Call or send an SMS before the card due date.", BF)
-assert r["verdict"] == "Needs review" and "Leaves out the risk level" in r["issues"], r
-r = evalagent.check_brief(good.replace(" Recommended first step: call or send an SMS before the card due date.", ""), BF)
-assert r["verdict"] == "Needs review", r            # strict: one missing essential is no longer 'Accurate'
-r = evalagent.check_brief(good + " A cheque bounced.", BF)
-assert r["verdict"] == "Inaccurate", r              # strict: one unsupported topic is Inaccurate, whatever the score
-r = evalagent.check_brief("This customer is still up to date, but they are now missing a payment. " + good.split(". ", 1)[1], BF)
-assert any("already missed" in i for i in r["issues"]), r                              # 'are now missing a payment'
-assert not any("already missed" in i for i in evalagent.check_brief(good, BF)["issues"])  # 'chance of missing' is fine
-import briefs  # noqa: E402
-assert evalagent.check_brief(briefs.template_brief(BF), BF)["verdict"] == "Accurate"   # the fallback passes its own check
-assert "(in 1 day)" in briefs.fixed_facts(dict(BF, days_left=1))
-
+# 11. One-line summary: built only from the stored score row, no forbidden wording, no time window for Retail DATA.
+import json  # noqa: E402
+ROW = dict(tier="Medium", override_tier="High", probability=0.34, model="Gradient boosting (Retail DATA)",
+           ai_reasons=json.dumps([{"input": "Commercial sector", "value": "Yes", "pts": 9},
+                                  {"input": "Owed above the repayment schedule", "value": "+18% vs the schedule", "pts": 5},
+                                  {"input": "Third input", "value": "z", "pts": 1}]),
+           codes=json.dumps(["OVD1", "WCH1"]), next_due=None, next_amount=420.0)
+line = scoring.summary(ROW)
+print("summary example:", line)
+assert line.startswith("High risk, 34% chance") and "Commercial sector (Yes)" in line, line      # override tier, model's p
+assert "Third input" not in line and "CIF_STATUS is WACH" in line and line.count("unpaid") == 1, line   # top 2 AI, OVD1 once
+assert "instalment of 420 JOD unpaid on the report date" in line and "60 days" not in line and "next" not in line, line
+assert not re.search(r"default|missed|legal|court|penalt", line, re.I), line
+syn = scoring.summary(dict(ROW, override_tier=None, model="Gradient boosting", ai_reasons=None, codes='["INC1"]',
+                           next_due="2026-12-01", next_amount=200))
+assert syn == "Medium risk, 34% chance of slipping behind in the next 60 days: driven by Salary not received this month.", syn
+assert "no single signal" in scoring.summary(dict(ROW, ai_reasons=None, codes="[]", next_amount=0)), "no reasons said plainly"
 # 12. End to end: seed synthetic data, sign in, use every page, check role limits.
 runner = app.test_cli_runner()
 out = runner.invoke(args=["seed", "--customers", "250"])
@@ -175,6 +164,17 @@ assert "Work these first" in coll.get("/").get_data(as_text=True)
 assert coll.get("/playbook").status_code == 404                   # Playbook tab removed
 nav = coll.get("/").get_data(as_text=True)
 assert "Playbook" not in nav and ">Model<" not in nav
+# Brand: the bank's symbol with the pulsing ring (CSS diamond when the file is missing); the brand gradient token.
+import app as _appmod  # noqa: E402
+if _appmod.HAS_LOGO:  # static/brand/ is kept out of the public repository
+    assert re.search(r'<span class="brand-pulse"><img class="brand-mark-img" src="/static/brand/mark.png" width="143" height="141" alt="Bank al Etihad">', nav)
+_appmod.app.jinja_env.globals["HAS_LOGO"] = False
+page = coll.get("/").get_data(as_text=True)
+assert 'class="brand-mark"' in page and "brand-mark-img" not in page and "Nabd <span" in page
+_appmod.app.jinja_env.globals["HAS_LOGO"] = _appmod.HAS_LOGO
+css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "style.css"), encoding="utf-8").read()
+assert "--brand-gradient: linear-gradient(90deg, #F47B5C 0%, #FC6536 25%, #EE4A03 45%, #C6311D 65%, #9A2336 85%, #8C213B 100%)" in css
+assert 'id="g-brand"' in nav and "@keyframes heartbeat" in css and "animation: heartbeat" in css  # the symbol itself beats
 page = coll.get("/alerts?tiers=all").get_data(as_text=True)
 mine = set(re.findall(r"/customer/(\d{9})\b", page))
 assert mine, "collector sees no customers"
@@ -189,6 +189,8 @@ assert coll.get("/settings?tab=model").status_code == 403         # collectors: 
 assert "Model settings" not in coll.get("/settings", follow_redirects=True).get_data(as_text=True)
 assert "Model settings" in client_for("risk1")[0].get("/settings").get_data(as_text=True)   # the real page has it
 assert coll.post(f"/customer/{high}/contact", data={"outcome": "No answer", "action": "Supportive call"}).status_code == 400  # CSRF
+stale = app.test_client().post("/login?next=/insights", data={"username": "x", "password": "y", "csrf": "old"})  # expired form
+assert stale.status_code == 302 and "/login" in stale.headers["Location"] and "insights" in stale.headers["Location"]
 resp = coll.post(f"/customer/{high}/contact", data={"csrf": tok, "outcome": "Referred to team lead",
                                                     "action": "Referred to team lead", "notes": "test"})
 assert resp.status_code == 302
@@ -198,7 +200,7 @@ assert resp.status_code == 302
 assert con.execute("SELECT override_tier FROM scores WHERE CUSTOMER_NO = ?", (high,)).fetchone()[0] == "Watch"
 
 # Eval Agent lives in Settings -> Eval Agent: every role; collectors get only that sub-tab.
-assert coll.get("/eval?show=briefs").headers["Location"].endswith("/settings?tab=eval&show=briefs")
+assert coll.get("/eval?show=models").headers["Location"].endswith("/settings?tab=eval&show=models")
 assert coll.get("/settings").headers["Location"].endswith("/settings?tab=eval")
 assert coll.get("/settings?tab=audit").status_code == 403 and coll.post("/settings", data={"csrf": tok}).status_code == 403
 page = coll.get("/settings?tab=eval").get_data(as_text=True)
@@ -228,14 +230,14 @@ import seed as _seed  # noqa: E402
 assert all(c["CUSTOMER_NO"] not in {"999000001", "999000002"}
            for c in _seed.generate(n=3, months=6, taken={"999000001", "999000002"})[0])  # real numbers are skipped
 
-# Case briefs: written, checked by the Eval Agent, stored; collectors can't start the batch job.
-assert coll.post(f"/customer/{high}/brief", data={"csrf": tok}).status_code == 302
-b = con.execute("SELECT generator, verdict, score, facts FROM briefs WHERE CUSTOMER_NO = ?", (high,)).fetchone()
-assert b and b[0].startswith("Template") and b[1] == "Accurate" and b[2] == 100, b
-assert "Case brief" in coll.get(f"/customer/{high}").get_data(as_text=True)
-assert "Scenario forecasts" in coll.get(f"/customer/{high}").get_data(as_text=True)
-assert coll.post("/briefs/run", data={"csrf": tok}).status_code == 403
-
+# Case briefs are gone; the one-line summary shows on the customer page and the Alerts list.
+import markupsafe  # noqa: E402
+for url in (f"/customer/{high}/brief", "/briefs/run", "/briefs/1/review"):
+    assert coll.post(url, data={"csrf": tok}).status_code == 404, url
+line = str(markupsafe.escape(scoring.summary(con.execute("SELECT * FROM scores WHERE CUSTOMER_NO = ?", (high,)).fetchone())))
+page = coll.get(f"/customer/{high}").get_data(as_text=True)
+assert line in page and "Case brief" not in page and "Scenario forecasts" in page, line
+assert line in coll.get("/alerts?tiers=all").get_data(as_text=True), "summary on the Alerts list"
 # Customer search on the home page by CUSTOMER_NO, own customers only for collectors.
 assert 'role="search"' in coll.get("/").get_data(as_text=True)
 resp = coll.get(f"/search?q={high}")
@@ -247,7 +249,9 @@ assert "No customer matches" in coll.get("/search?q=zzz").get_data(as_text=True)
 assert coll.post(f"/eval/{high}/jev", data={"csrf": tok}).status_code == 403   # collectors can't call Jev
 
 risk, tok = client_for("risk1")
-assert risk.get("/monitoring").status_code == 200
+resp = risk.get("/monitoring")                                     # old tab: now the Portfolio health card
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/insights#health")
+assert "tip-monitoring" not in risk.get("/").get_data(as_text=True)                # no Monitoring top tab
 resp = risk.get("/audit")                                          # old link: redirects to Settings -> Audit
 assert resp.status_code == 302 and resp.headers["Location"].endswith("/settings?tab=audit")
 page = risk.get("/settings?tab=audit").get_data(as_text=True)
@@ -263,44 +267,11 @@ assert ">Model<" not in nav and "Playbook" not in nav             # no Model or 
 page = risk.get("/insights").get_data(as_text=True)
 assert "Conclusions" in page and "Decisions needed" in page and page.count("<svg class=\"chart\"") >= 5, "insights"
 assert page.count("Show as table") == page.count("<svg class=\"chart\""), "every chart has a table view"
+assert 'id="health"' in page and "Portfolio health" in page and "Signals firing" in page
 assert coll.get("/insights").status_code == 403
 assert "Is each output right?" in risk.get("/settings?tab=eval&show=all").get_data(as_text=True)
 page = risk.get("/settings?tab=eval&show=models").get_data(as_text=True)
 assert "Missed payment (main model)" in page and "Salary late or missing" in page, "model accuracy"
-import time  # noqa: E402
-from app import BRIEF_JOB  # noqa: E402
-assert risk.post("/briefs/run", data={"csrf": tok}).status_code == 302
-for _ in range(120):
-    if not BRIEF_JOB["running"]:
-        break
-    time.sleep(0.25)
-n_alerts = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium')").fetchone()[0]
-assert BRIEF_JOB["done"] == n_alerts and not BRIEF_JOB["error"], BRIEF_JOB
-page = risk.get("/settings?tab=eval&show=briefs").get_data(as_text=True)
-assert "Honest accuracy" in page and "Today's spot-check" in page, "honest rates + spot-check"
-
-# Honest rates: a known history of model-written briefs gives known numbers.
-from app import _honest_rates  # noqa: E402
-ids = [r[0] for r in con.execute("SELECT CUSTOMER_NO FROM scores WHERE in_scope = 1 LIMIT 4")]
-hist = [("Accurate", "Accurate", 0), ("Needs review", "Accurate", 0), ("Inaccurate", "Inaccurate", 0), ("Inaccurate", "Accurate", 1)]
-for cid, (first, final, repl) in zip(ids, hist):
-    con.execute("INSERT INTO briefs (CUSTOMER_NO, at, generator, text, facts, ms, score, verdict, issues, first_score, "
-                "first_verdict, attempts, replaced) VALUES (?, '2099-01-01', 'Qwen', 't', '{}', 1, 100, ?, '[]', 50, ?, 2, ?)",
-                (cid, final, first, repl))
-con.commit()
-latest = con.execute("SELECT * FROM briefs WHERE id IN (SELECT MAX(id) FROM briefs GROUP BY CUSTOMER_NO) AND CUSTOMER_NO IN (?,?,?,?)", ids).fetchall()
-hr = _honest_rates(con, latest)
-assert (hr["model_n"], hr["first_ok"], hr["after_ok"], hr["replaced"], hr["shown_ok"]) == (4, 1, 2, 1, 3), hr
-
-# Spot-check: leads and credit risk rate briefs; collectors can't; bad input refused; a missed error is counted.
-bid = con.execute("SELECT id FROM briefs WHERE CUSTOMER_NO = ? ORDER BY id DESC LIMIT 1", (ids[1],)).fetchone()[0]
-ctok = re.search(r'name="csrf" value="([^"]+)"', coll.get("/").get_data(as_text=True)).group(1)
-assert coll.post(f"/briefs/{bid}/review", data={"csrf": ctok, "correct": "yes", "useful": "1"}).status_code == 403
-assert risk.post(f"/briefs/{bid}/review", data={"csrf": tok, "correct": "maybe", "useful": "1"}).status_code == 400
-assert risk.post(f"/briefs/{bid}/review", data={"csrf": tok, "correct": "no", "useful": "0", "note": "wrong scenario"}).status_code == 302
-hr = _honest_rates(con, latest)
-assert (hr["human_n"], hr["human_pct"], hr["missed"]) == (1, 0, 1), hr     # checker said Accurate, a person said No
-assert str(bid) not in [str(b["id"]) for b in __import__("app")._spot_sample(con, latest)]   # reviewed: out of the sample
 os.environ.pop("TYPESAFE_API_KEY", None)
 risk.post(f"/eval/{high}/jev", data={"csrf": tok})                       # no key: nothing is sent
 assert con.execute("SELECT COUNT(*) FROM jev_reviews").fetchone()[0] == 0
@@ -344,9 +315,10 @@ assert con.execute("SELECT COUNT(*) FROM action_log a JOIN scores s ON s.CUSTOME
                    "WHERE s.in_scope = 1 AND a.channel = 'call' AND COALESCE(s.override_tier, s.tier) != 'High'").fetchone()[0] == 0
 risk.post("/actions/run", data={"csrf": tok, "window": "week"})
 assert con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] - before == acts       # no double action
-assert "Action Log" in risk.get("/actions").get_data(as_text=True)
+assert "Run Awn now" in risk.get("/actions", follow_redirects=True).get_data(as_text=True)   # now Follow-up -> Awn calls
+ctok = re.search(r'name="csrf" value="([^"]+)"', coll.get("/").get_data(as_text=True)).group(1)
 assert coll.post("/actions/run", data={"csrf": ctok, "window": "week"}).status_code == 403
-cl_page = coll.get("/actions").get_data(as_text=True)
+cl_page = coll.get("/followups?tab=awn").get_data(as_text=True)
 others = [r[0] for r in con.execute("SELECT a.CUSTOMER_NO FROM action_log a JOIN customers c ON c.CUSTOMER_NO = a.CUSTOMER_NO "
                                     "JOIN users u ON u.id = c.assigned_to WHERE u.username != 'collector1'")]
 assert not any(f">{o}<" in cl_page for o in others)                                       # own customers only
@@ -367,8 +339,15 @@ assert abs(R["total_benefit"] - sum(R["benefits"].values())) < 1e-6 and abs(R["t
 assert abs(_roi.waterfall(R)["bars"][-1]["value"] - R["net"]) < 1e-6
 assert _roi.compute(con, st, 0.5)["roi"] < R["roi"] < _roi.compute(con, st, 1.25)["roi"]
 assert R["roi_ops"] < R["roi"]                                                           # credit-loss benefit adds on top
+assert "Return on investment" not in risk.get("/").get_data(as_text=True)                 # roi_confirmed = 0: not on the Dashboard
+page = risk.get("/insights").get_data(as_text=True)                                         # on Insights: collapsed, an estimate
+assert re.search(r'<details class="card roi-estimate">\s*<summary[^>]*>Return on investment \(estimate', page), "ROI on Insights"
+assert "How this is calculated" in page.split('class="card roi-estimate"')[1]
+form = dict(load_settings(con), csrf=tok, roi_confirmed="1")                                 # Finance confirms, through Settings
+assert risk.post("/settings", data=form).status_code == 302 and load_settings(con)["roi_confirmed"] == 1
 page = risk.get("/").get_data(as_text=True)
 assert "Return on investment" in page and page.count('<svg class="chart"') >= 2 and "How this is calculated" in page
+assert "assumptions confirmed by Finance" in page and "estimate, per month" not in page
 assert "Return on investment" not in coll.get("/").get_data(as_text=True)
 
 # Jev connection panel: save (validated, never shown back), test, use, remove.
@@ -467,7 +446,8 @@ assert col.get("/new-clients").status_code == 403 and col.get(f"/retail/{cno}").
 # 21. The sheet's clients are Nabd's customers on every tab, scored from the sheet only (nothing invented).
 assert con.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 3000
 assert con.execute("SELECT COUNT(*) FROM customer_month").fetchone()[0] == 0          # no invented behaviour
-assert con.execute("SELECT COUNT(*) FROM customers WHERE mobile IS NOT NULL").fetchone()[0] == 0
+demo_n = con.execute("SELECT COUNT(*) FROM customers WHERE mobile_demo = 1 AND mobile LIKE '070%' AND length(mobile) = 10")
+assert demo_n.fetchone()[0] == 3000                                                       # no mobile in the sheet: 070 demo numbers
 assert con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 3000
 row = con.execute("SELECT * FROM products WHERE ACCOUNT = 'A000050'").fetchone()
 assert row["OVERDUE_PRINCIPAL_LCY"] == 120 and retail.parse_date(row["START_DATE"]), dict(row)
@@ -477,7 +457,7 @@ if row["NUMBER_OF_DUEDAY"] == 0 and row["SUB_TYPE"] != "Overdrawn":
 assert "Retail DATA" in con.execute("SELECT model FROM scores WHERE in_scope = 1 LIMIT 1").fetchone()[0]
 assert not con.execute("SELECT 1 FROM scores WHERE in_scope = 1 AND CUSTOMER_NO IN "
                        "(SELECT CUSTOMER_NO FROM products WHERE NUMBER_OF_DUEDAY > 0)").fetchone()  # late: collections
-for page in ("/", "/alerts", "/alerts?tiers=all", "/settings?tab=eval", "/insights", "/settings?tab=model", "/monitoring", "/actions"):
+for page in ("/", "/alerts", "/alerts?tiers=all", "/settings?tab=eval", "/insights", "/settings?tab=model", "/followups", "/followups?tab=awn"):
     resp = lead.get(page)
     assert resp.status_code == 200, (page, resp.status_code)
 assert 'class="banner"' not in lead.get("/").get_data(as_text=True)                       # banner removed
@@ -522,9 +502,29 @@ page = col.get("/calendar?view=day&y=2025&m=12&d=13").get_data(as_text=True)    
 assert all(con.execute("SELECT u.username FROM customers c JOIN users u ON u.id = c.assigned_to WHERE c.CUSTOMER_NO = ?",
                        (m,)).fetchone()[0] == "collector1" for m in re.findall(r"/customer/(\d+)", page))
 assert "Trained on the Retail DATA sheet" in lead.get("/settings?tab=model").get_data(as_text=True)
-page = lead.get("/").get_data(as_text=True)   # decision makers' diagram: whole base -> tiers -> objectives
-assert "Keep every client up to date" in page and page.count('class="fl-node') == 9 and "three objectives" not in page
-assert "Keep every client up to date" not in col.get("/").get_data(as_text=True)          # managers only
+# Executive dashboard (leads and credit risk), first sheet: every section, no fake deltas, computed sentences.
+page = lead.get("/").get_data(as_text=True)
+for part in ('class="hero exec-hero"', 'class="kpis"', "Key insights and risks", "Recommended actions", "Trend across monthly sheets",
+             "Where the risk is: branches", "Product mix", "Outcome funnel", "Risk mix"):
+    assert part in page, part
+kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
+assert len(kpi_blocks) == 6 and all(b.count("First sheet: no comparison yet") == 1 for _, b in kpi_blocks), kpi_blocks[:1]
+assert "First sheet: no trend yet" in page and 'class="chart sm"' not in page                    # empty state, not a fake line
+assert not re.search(r'class="delta d-(good|bad|flat)"', page)
+assert "How Nabd works" not in page and "fl-node" not in page and "Work these first" not in page   # redundant parts removed
+assert page.count("Show as table") >= 4 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
+n_al = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium')").fetchone()[0]
+n_up = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND next_due IS NULL AND next_amount > 0").fetchone()[0]
+assert n_al and n_up and f"{n_al:,} clients need a call before day 1; {n_up:,} instalments are unpaid today" in page
+notes = re.findall(r'<span class="note-text">([^<]+)</span>', page)
+acts = re.findall(r'<div class="act-body"><b>([^<]+)</b>', page)
+assert 3 <= len(notes) <= 5 and len(acts) == 3, (notes, acts)
+assert f"{n_up:,} clients have an instalment unpaid on the report date" in page and f"Call the {n_up:,} unpaid-today clients first" in acts[0]
+assert f"of {n_al:,} alerts" in page and any(a.startswith("Upload next month") for a in acts)       # built from the numbers
+assert re.search(r'class="sev sev-(risk|watch|good|info)"><span class="sev-icon" aria-hidden="true">[^<]+</span>(Risk|Watch|Good|Note)<', page)
+page = col.get("/").get_data(as_text=True)                                                     # collectors: their work, no BI
+assert "exec-hero" not in page and 'class="kpis"' not in page and "Recommended actions" not in page
+assert "Work these first" in page and "Follow-ups due today" in page
 import joblib  # noqa: E402
 ew = joblib.load(os.path.join(tmp, "model.joblib"))["meta"]
 assert {"Logistic regression (scorecard) (Retail DATA)", "Random forest (Retail DATA)",
@@ -538,6 +538,463 @@ assert lead.get(f"/search?q={cno}").headers["Location"].endswith(f"/customer/{cn
 mine = re.findall(r"/customer/(\d+)", col.get("/alerts?tiers=all").get_data(as_text=True))
 assert mine and all(con.execute("SELECT u.username FROM customers c JOIN users u ON u.id = c.assigned_to "
                                 "WHERE c.CUSTOMER_NO = ?", (m,)).fetchone()[0] == "collector1" for m in mine)
-assert not __import__("app").awn_candidates(con, load_settings(con), window="week")   # no phone numbers: Awn waits
+cands = __import__("app").awn_candidates(con, load_settings(con), window="tomorrow")    # OVD1: unpaid on the report date
+assert cands and all(r["unpaid"] and r["next_due"] == "2025-12-31" and r["mobile_demo"] for r in cands), cands[:1]
+
+# 23. One-click outcomes on the Alerts list, then the monthly upload in Settings (history kept, risk movement shown).
+import io, time as _time  # noqa: E401, E402
+import app as _app  # noqa: E402
+lead, ltok = client_for("lead1")
+target = con.execute("SELECT CUSTOMER_NO FROM scores WHERE in_scope = 1 AND tier IN ('High', 'Medium') LIMIT 1").fetchone()[0]
+resp = lead.post(f"/customer/{target}/contact", data={"csrf": ltok, "outcome": "Paid - resolved", "action": "Supportive call",
+                                                    "next": "/alerts?tiers=all#c-" + target})
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/alerts?tiers=all#c-" + target)
+resp = lead.post(f"/customer/{target}/contact", data={"csrf": ltok, "outcome": "No answer", "action": "Supportive call",
+                                                    "next": "https://evil.example/"})
+assert resp.headers["Location"].endswith(f"/customer/{target}")                         # only our own pages
+assert lead.post(f"/customer/{target}/contact", data={"csrf": ltok, "outcome": "Paid - resolved", "action": "Supportive call",
+                                                    "next": "/alerts"}).status_code == 302
+page = lead.get("/alerts?tiers=all").get_data(as_text=True)
+assert "q-paid" in page and 'name="outcome" value="Paid - resolved"' in page
+assert 's-resolved">Resolved' in lead.get(f"/customer/{target}").get_data(as_text=True)   # status follows the click
+assert f'id="c-{target}"' not in page[:page.index("Paused")] if "Paused" in page else True  # paid: sorted below the call list
+risk, rtok = client_for("risk1")
+assert "q-paid" not in risk.get("/alerts").get_data(as_text=True)                        # risk can't log contacts
+owner = con.execute("SELECT assigned_to FROM customers WHERE CUSTOMER_NO = ?", (target,)).fetchone()[0]
+n_contacts = con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+before = {c: t for c, t in con.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late') FROM scores")}
+# Next month's sheet: same clients, a later REPORT_DATE, some fall behind and some catch up.
+src = list(_csv.DictReader(open(path, encoding="utf-8")))
+buf = io.StringIO()
+w = _csv.DictWriter(buf, retail.COLUMNS)
+w.writeheader()
+for i, r in enumerate(src):
+    dpd = int(r["NUMBER_OF_DUEDAY"] or 0)
+    dpd = 0 if dpd == 12 and i % 3 else 12 if dpd == 0 and i % 7 == 0 else dpd  # some catch up, some slip; 30+ stay late
+    w.writerow(dict(r, REPORT_DATE="1/31/2026", NUMBER_OF_DUEDAY=str(dpd)))
+data = buf.getvalue().encode()
+assert lead.post("/settings/import", data={"csrf": ltok, "sheet": (io.BytesIO(data), "m.csv")},
+                 content_type="multipart/form-data").status_code == 403                       # credit risk only
+risk.post("/settings/import", data={"csrf": rtok, "sheet": (io.BytesIO(b"x"), "m.xlsx")}, content_type="multipart/form-data")
+assert not _app.IMPORT_JOB["running"]                                                       # not a .csv: refused
+resp = risk.post("/settings/import", data={"csrf": rtok, "sheet": (io.BytesIO(data), "January sheet.csv")},
+                 content_type="multipart/form-data")
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/settings#import")
+assert 'http-equiv="refresh"' in risk.get("/settings").get_data(as_text=True) or not _app.IMPORT_JOB["running"]
+for _ in range(240):
+    if not _app.IMPORT_JOB["running"]:
+        break
+    _time.sleep(0.5)
+assert not _app.IMPORT_JOB["running"] and not _app.IMPORT_JOB["error"], _app.IMPORT_JOB
+assert "1/31/2026" in _app.IMPORT_JOB["done"]
+assert not os.listdir(os.path.join(tmp, "uploads"))                                         # upload file removed
+assert con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == n_contacts               # history kept
+assert con.execute("SELECT assigned_to FROM customers WHERE CUSTOMER_NO = ?", (target,)).fetchone()[0] == owner
+assert {r[0] for r in con.execute("SELECT DISTINCT report_date FROM scores")} == {"1/31/2026"}
+moved = con.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late'), prev_tier FROM scores").fetchall()
+assert all(p == before.get(c) for c, _, p in moved if c in before), "prev_tier = last sheet's level"
+assert any(t != p for _, t, p in moved)                                                     # some risk moved
+page = risk.get("/settings").get_data(as_text=True)
+assert "Monthly Retail DATA upload" in page and "1/31/2026" in page and "12/31/2025" in page
+risk.post("/rescore", data={"csrf": rtok})                                                  # same sheet: keeps "last month"
+assert {c: p for c, _, p in con.execute("SELECT CUSTOMER_NO, tier, prev_tier FROM scores")} == {c: p for c, _, p in moved}
+page = lead.get("/alerts?tiers=all").get_data(as_text=True)
+assert " from " in page or "back up to date" in page
+# Second sheet: the Dashboard KPIs show real changes against 12/31/2025, the trend appears, the risk mix moves.
+import insights as _ins  # noqa: E402
+page = lead.get("/").get_data(as_text=True)
+kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
+assert "First sheet" not in page and page.count('class="chart sm"') == 2 and "First sheet: no trend yet" not in page
+assert sum(bool(re.search(r'class="delta d-(good|bad|flat)"', b)) for _, b in kpi_blocks) >= 5
+assert all("vs <span dir=\"ltr\">12/31/2025</span>" in b for _, b in kpi_blocks if 'class="delta d-' in b and "d-none" not in b)
+st = _ins.sheet_stats(con)
+assert [x["report"] for x in st] == ["12/31/2025", "1/31/2026"]
+late_now = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 0").fetchone()[0]
+assert late_now == st[-1]["late"]                                                             # same definition as the scoring
+diff = st[-1]["late"] - st[-2]["late"]
+late_kpi = kpi_blocks[5][1]
+assert f"{late_now:,}" in late_kpi and ("no change" in late_kpi if not diff else
+                                       f"{abs(diff):,} worse" in late_kpi if diff > 0 else f"{abs(diff):,} better" in late_kpi), late_kpi
+assert ("▲" if diff > 0 else "▼" if diff < 0 else "■") in late_kpi and "Clients past due" in page
+assert 'class="key k-dot k-past"' in page and page.count('class="db-past"') == 5                 # risk mix: then and now
+
+# 24. Branch / RM filter on Alerts, Calendar and Insights: narrows, bad values ignored, collectors stay limited.
+from datetime import timedelta as _td  # noqa: E402
+lead, ltok = client_for("lead1")
+col, ctok = client_for("collector1")
+risk, rtok = client_for("risk1")
+mine1 = {c for (c,) in con.execute("SELECT c.CUSTOMER_NO FROM customers c JOIN users u ON u.id = c.assigned_to "
+                                   "WHERE u.username = 'collector1'")}
+zq = [c for (c,) in con.execute("SELECT CUSTOMER_NO FROM scores WHERE in_scope = 1 AND tier IN ('High', 'Medium') "
+                                "ORDER BY CUSTOMER_NO LIMIT 3")]
+con.execute(f"UPDATE customers SET BRANCH_NAME = 'Zarqa', RM_DESC = '=HYPERLINK(1)' WHERE CUSTOMER_NO IN ({','.join('?' * 3)})", zq)
+con.commit()
+shown = lambda html: set(re.findall(r'id="c-(\d+)"', html))  # noqa: E731
+page = lead.get("/alerts?tiers=call&branch=Zarqa").get_data(as_text=True)
+assert shown(page) == set(zq) and "selected>Zarqa<" in page, shown(page)
+assert re.search(r'href="[^"]*tiers=watch[^"]*branch=Zarqa', page), "tier links keep the filter"
+assert shown(lead.get("/alerts?tiers=call&rm=%3DHYPERLINK(1)").get_data(as_text=True)) == set(zq)
+everyone = shown(lead.get("/alerts?tiers=call").get_data(as_text=True))
+assert shown(lead.get("/alerts?tiers=call&branch=Nope'%20OR%201=1--").get_data(as_text=True)) == everyone   # ignored
+page = col.get("/alerts?tiers=all&branch=Zarqa").get_data(as_text=True)
+assert shown(page) and shown(page) <= mine1                                                       # still own only
+cal = lambda q: int(re.search(r'class="tile"[^>]*><b>([\d,]+)</b>', lead.get("/calendar?view=year" + q).get_data(as_text=True))
+                    .group(1).replace(",", ""))  # noqa: E731
+assert cal("&branch=Zarqa") < cal("")
+page = lead.get("/calendar?view=month&branch=Zarqa").get_data(as_text=True)
+assert re.search(r'aria-label="Previous"', page) and re.search(r'href="[^"]*branch=Zarqa[^"]*" aria-label="Previous"', page)
+page = lead.get("/insights?branch=Zarqa").get_data(as_text=True)
+assert ">3 watched<" in page and "Not filtered" in page and "Not filtered" not in lead.get("/insights").get_data(as_text=True)
+page = lead.get("/?branch=Zarqa").get_data(as_text=True)                                       # Dashboard: filtered, links keep it
+kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
+assert "selected>Zarqa<" in page and kpi_blocks[0][1].count(">3<") == 1
+assert all("branch=Zarqa" in href for href, _ in kpi_blocks), [h for h, _ in kpi_blocks]
+assert re.search(r'<a class="hit" href="/alerts\?[^"]*branch=Zarqa', page)                   # a branch bar opens its alerts
+page = lead.get("/").get_data(as_text=True)
+assert re.search(r'<a class="hit" href="/alerts\?[^"]*branch=Zarqa[^"]*"', page) and re.search(r'href="/alerts\?[^"]*branch=Test(\+|%20)Branch', page)
+assert lead.get("/?branch=Nope").status_code == 200 and col.get("/?branch=Zarqa").status_code == 200
+
+# 25. CSV call list: every matching row, the sheet's columns, formula injection neutralised, role limit, audit entry.
+assert [_app._csv_cell(v) for v in ("=1", "+1", "-1", "@x", "\tx", "\rx", "ok", None, 5)] == \
+    ["'=1", "'+1", "'-1", "'@x", "'\tx", "'\rx", "ok", "", "5"]
+resp = lead.get("/alerts/export.csv?tiers=all")
+assert resp.status_code == 200 and resp.mimetype == "text/csv"
+assert resp.headers["Content-Disposition"] == f'attachment; filename="nabd-call-list-{date.today().isoformat()}.csv"'
+body = resp.get_data(as_text=True)
+assert body.startswith("﻿"), "UTF-8 BOM for Excel"
+rows = list(_csv.reader(io.StringIO(body[1:])))
+n_in = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1").fetchone()[0]
+assert rows[0] == _app.CSV_COLUMNS and len(rows) - 1 == n_in and n_in > _app.QUEUE_LIMIT, (len(rows), n_in)  # all, not 300
+zrow = next(r for r in rows if r[0] == zq[0])
+assert zrow[2] == "Zarqa" and zrow[3] == "'=HYPERLINK(1)" and zrow[4] in scoring.TIERS and zrow[5].isdigit(), zrow
+last = con.execute("SELECT user_id, detail FROM audit WHERE action = 'export call list' ORDER BY id DESC LIMIT 1").fetchone()
+assert _json.loads(last[1])["rows"] == n_in and last[0] == con.execute("SELECT id FROM users WHERE username = 'lead1'").fetchone()[0]
+rows = list(_csv.reader(io.StringIO(lead.get("/alerts/export.csv?tiers=call&branch=Zarqa").get_data(as_text=True)[1:])))
+assert {r[0] for r in rows[1:]} == set(zq) and _json.loads(con.execute(
+    "SELECT detail FROM audit WHERE action = 'export call list' ORDER BY id DESC LIMIT 1").fetchone()[0])["branch"] == "Zarqa"
+rows = list(_csv.reader(io.StringIO(col.get("/alerts/export.csv?tiers=all").get_data(as_text=True)[1:])))
+assert rows[1:] and {r[0] for r in rows[1:]} <= mine1                                              # collectors: own only
+assert anon.get("/alerts/export.csv").status_code == 302                                         # sign-in needed
+
+# 26. Arabic / English switch: right-to-left, translated labels, field names kept, safe redirect.
+import i18n  # noqa: E402
+assert i18n.t("Alerts", "ar") == "التنبيهات" and i18n.t("No such text", "ar") == "No such text" and i18n.t("Alerts", "en") == "Alerts"
+resp = lead.get("/lang/ar?next=/alerts?tiers=all")
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/alerts?tiers=all")
+page = lead.get("/alerts").get_data(as_text=True)
+assert '<html lang="ar" dir="rtl"' in page and ">التنبيهات<" in page and "تسجيل الخروج" in page and "تصدير قائمة الاتصال" in page
+assert "CUSTOMER_NO" in page and ">مرتفع<" in page and ">الفرع" in page                         # sheet field names stay
+assert "لوحة المعلومات" in lead.get("/calendar").get_data(as_text=True)
+assert lead.get("/lang/xx").status_code == 404
+assert not lead.get("/lang/en?next=//evil.example/").headers["Location"].startswith("//evil")
+page = lead.get("/alerts").get_data(as_text=True)
+assert '<html lang="en" dir="ltr"' in page and ">Alerts<" in page and "التنبيهات" not in page
+
+# 27. Daily digest: content, preview, validation, masking, no send when off, a mocked send when on.
+import digest as _dg  # noqa: E402
+d = _dg.digest(con, "https://nabd.test/")
+hm = con.execute("SELECT SUM(COALESCE(override_tier, tier) = 'High'), SUM(COALESCE(override_tier, tier) = 'Medium') "
+                 "FROM scores WHERE in_scope = 1").fetchone()
+unpaid = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND next_due IS NULL AND next_amount > 0").fetchone()[0]
+assert f"High alerts: {hm[0]:,} · Medium alerts: {hm[1]:,}" in d["text"] and f"{unpaid:,} clients" in d["text"], d["text"]
+assert "New High alerts since the previous sheet" in d["text"] and "Top branches by High alerts" in d["text"]
+assert "resolved (paid)" in d["text"] and d["text"].endswith("Open Nabd: https://nabd.test/") and "Open Nabd" in d["html"]
+sent_mail = []
+
+
+class FakeSMTP:
+    def __init__(self, host, port, timeout): sent_mail.append({"host": host, "port": port})
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def starttls(self, context=None): sent_mail[-1]["tls"] = True
+    def login(self, u, p): sent_mail[-1]["login"] = (u, p)
+    def send_message(self, m): sent_mail[-1]["msg"] = m
+
+
+real_smtp, _dg.smtplib.SMTP = _dg.smtplib.SMTP, FakeSMTP
+hooks = []
+_dg.urllib.request.urlopen = lambda req, timeout: hooks.append((req.full_url, _json.loads(req.data))) or FakeResp(b"1")
+out = runner.invoke(args=["digest"])                                                    # nothing configured: printed only
+assert out.exit_code == 0 and "Not sent" in out.output and "High alerts" in out.output and not sent_mail and not hooks
+page = lead.get("/settings?preview=digest").get_data(as_text=True)                       # leads can preview, not edit
+assert 'class="digest-preview"' in page and "Open Nabd" in page and 'name="host"' not in page
+assert lead.post("/settings/digest", data={"csrf": ltok, "action": "test"}).status_code == 403
+assert re.search(r'<button class="secondary" disabled[^>]*>Send test', risk.get("/settings").get_data(as_text=True))
+conf_file = os.path.join(tmp, "digest.json")
+smtp_form = {"csrf": rtok, "action": "save", "on": "1", "method": "smtp", "host": "smtp.bank.test", "port": "587",
+             "starttls": "1", "username": "nabd", "password": "S3cret-PW-9876", "sender": "nabd@bank.test",
+             "to": "lead@bank.test, risk@bank.test", "link": "https://nabd.bank.test/"}
+for bad in ({"to": "not-an-email"}, {"sender": "x@y\r\nBcc: z@w.com"}, {"port": "99999"}, {"host": "smtp bank"}):
+    risk.post("/settings/digest", data=dict(smtp_form, **bad))
+    assert not os.path.exists(conf_file), bad                                           # rejected, nothing saved
+risk.post("/settings/digest", data=dict(smtp_form, on="0"))
+out = runner.invoke(args=["digest"])
+assert "Not sent" in out.output and not sent_mail                                       # configured but off: no send
+risk.post("/settings/digest", data=dict(smtp_form, password=""))                        # blank password keeps the saved one
+assert _dg.config()["password"] == "S3cret-PW-9876" and _dg.config()["on"] is True
+page = risk.get("/settings").get_data(as_text=True)
+assert "S3cret-PW-9876" not in page and "Saved: leave blank" in page and "S3cret" not in str(con.execute("SELECT * FROM audit").fetchall())
+out = runner.invoke(args=["digest"])
+assert out.exit_code == 0 and "Digest sent by smtp" in out.output, out.output
+m = sent_mail[-1]
+assert m["host"] == "smtp.bank.test" and m["tls"] and m["login"] == ("nabd", "S3cret-PW-9876") and not hooks
+assert m["msg"]["To"] == "lead@bank.test, risk@bank.test" and "https://nabd.bank.test/" in m["msg"].get_body(("plain",)).get_content()
+risk.post("/settings/digest", data={"csrf": rtok, "action": "test"})
+assert len(sent_mail) == 2 and sent_mail[-1]["msg"]["Subject"].startswith("[Test] ")
+HOOK = "https://bank.webhook.office.com/webhookb2/abc-SECRET-7788"
+risk.post("/settings/digest", data={"csrf": rtok, "action": "save", "on": "1", "method": "teams", "webhook": "http://insecure.test/x"})
+assert _dg.config()["method"] == "smtp"                                                 # http webhook refused
+risk.post("/settings/digest", data={"csrf": rtok, "action": "save", "on": "1", "method": "teams", "webhook": HOOK})
+page = risk.get("/settings").get_data(as_text=True)
+assert HOOK not in page and "abc-SECRET" not in page and "bank.webhook.office.com/••••7788" in page
+out = runner.invoke(args=["digest"])
+assert "Digest sent by teams" in out.output and hooks[-1][0] == HOOK and "High alerts" in hooks[-1][1]["text"]
+risk.post("/settings/digest", data={"csrf": rtok, "action": "clear"})
+assert not os.path.exists(conf_file)
+_dg.smtplib.SMTP, _dg.urllib.request.urlopen = real_smtp, real_urlopen
+
+# 28. Control group: stable hash assignment, badge, no buttons or contact form, contact blocked, Awn skips, Insights card.
+import insights as _ins  # noqa: E402
+on = {"control_on": 1, "control_share": 0.05}
+assert not scoring.in_control("100000001", {"control_on": 0, "control_share": 0.05})
+assert all(scoring.in_control(str(c), on) == scoring.in_control(str(c), on) for c in range(100000000, 100000200))
+share = sum(scoring.in_control(str(c), on) for c in range(100000000, 100020000)) / 20000
+assert 0.04 < share < 0.06, share
+assert 'Needs control on and two monthly sheets.' in lead.get("/insights").get_data(as_text=True)
+risk.post("/settings", data=dict(load_settings(con), csrf=rtok, control_share="0.9"))
+assert load_settings(con)["control_on"] == 0                                             # share above 0.5: refused
+risk.post("/settings", data=dict(load_settings(con), csrf=rtok, control_on="1", control_share="0.2"))
+st = load_settings(con)
+assert st["control_on"] == 1 and st["control_share"] == 0.2
+inscope = [c for (c,) in con.execute("SELECT sc.CUSTOMER_NO FROM scores sc WHERE sc.in_scope = 1 AND NOT EXISTS "
+                                     "(SELECT 1 FROM contacts ct WHERE ct.CUSTOMER_NO = sc.CUSTOMER_NO) ORDER BY 1")]
+ctl = next(c for c in inscope if scoring.in_control(c, st))
+nonctl = next(c for c in inscope if not scoring.in_control(c, st))
+page = lead.get("/alerts?tiers=all").get_data(as_text=True)
+assert f'id="c-{ctl}"' in page or len(shown(page)) == _app.QUEUE_LIMIT
+if f'id="c-{ctl}"' in page:
+    row = page.split(f'id="c-{ctl}"')[1].split("</tr>")[0]
+    assert "Control group: do not contact" in row and 'name="outcome"' not in row
+page = lead.get(f"/customer/{ctl}").get_data(as_text=True)
+assert "Control group: do not contact" in page and "Save contact" not in page
+assert "Save contact" in lead.get(f"/customer/{nonctl}").get_data(as_text=True)
+before = con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+resp = lead.post(f"/customer/{ctl}/contact", data={"csrf": ltok, "outcome": "No answer", "action": "Supportive call"},
+                 follow_redirects=True)
+assert "is in the control group: do not contact" in resp.get_data(as_text=True)
+assert con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == before                # blocked
+tomorrow = (date.today() + _td(days=1)).isoformat()
+for c in (ctl, nonctl):
+    con.execute("UPDATE scores SET next_due = ?, next_amount = 100 WHERE CUSTOMER_NO = ?", (tomorrow, c))
+    con.execute("UPDATE customers SET mobile = '+962 70 000 0000', CIF_STATUS = 'NORM' WHERE CUSTOMER_NO = ?", (c,))
+con.commit()
+cands = {r["CUSTOMER_NO"] for r in _app.awn_candidates(con, st, "week")}
+assert nonctl in cands and ctl not in cands, (ctl, nonctl)                                 # Awn skips control clients
+con.execute(f"UPDATE scores SET next_due = NULL WHERE CUSTOMER_NO IN ('{ctl}', '{nonctl}')")
+con.execute(f"UPDATE customers SET mobile = NULL WHERE CUSTOMER_NO IN ('{ctl}', '{nonctl}')")
+treated = next(c for (c,) in con.execute("SELECT CUSTOMER_NO FROM scores WHERE prev_tier IN ('High', 'Medium') ORDER BY 1")
+               if not scoring.in_control(c, st))
+con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action) VALUES (?, (SELECT id FROM users WHERE username = 'lead1'), '2026-01-15T10:00:00', "
+            "'Reached - will pay on time', 'Supportive call')", (treated,))  # a contacted client, whatever the hash
+con.commit()
+e = _ins.control_effect(con, st, 2)
+assert e["ready"] and e["contacted"]["n"] >= 1 and e["control"]["n"] >= 1, e
+for grp in ("contacted", "control"):
+    assert 0 <= e[grp]["late"] <= e[grp]["n"] and abs(e[grp]["rate"] - e[grp]["late"] / e[grp]["n"]) < 1e-12
+assert abs(e["diff"] - (e["control"]["rate"] - e["contacted"]["rate"])) < 1e-12
+assert not _ins.control_effect(con, st, 1)["ready"] and not _ins.control_effect(con, dict(st, control_on=0), 2)["ready"]
+page = lead.get("/insights").get_data(as_text=True)
+assert 'id="effect"' in page and "Contacted: became past due" in page and "Difference (points)" in page
+assert ("Small sample" in page) == e["small"]
+
+# 29. Follow-up: tasks from every outcome, Paid closes them, contact limit escalates, control none, roles, tab, tiles,
+#     the monthly sheet closes kept / broken, demo phones, Awn live never dials a demo number, OVD1 candidates, Arabic.
+import followups as _fu  # noqa: E402
+from datetime import datetime as _dt  # noqa: E402
+st = load_settings(con)
+lead, ltok = client_for("lead1")
+col, ctok = client_for("collector1")
+risk, rtok = client_for("risk1")
+today = date.today()
+free = [c for (c,) in con.execute(
+    "SELECT sc.CUSTOMER_NO FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO JOIN users u ON u.id = c.assigned_to "
+    "WHERE sc.in_scope = 1 AND u.username = 'collector1' AND NOT EXISTS (SELECT 1 FROM contacts ct WHERE ct.CUSTOMER_NO = sc.CUSTOMER_NO) "
+    "AND NOT EXISTS (SELECT 1 FROM action_log al WHERE al.CUSTOMER_NO = sc.CUSTOMER_NO) ORDER BY 1") if not scoring.in_control(c, st)]
+fa, fb, fc, fd, fe, ff = free[:6]
+log = lambda cl, tok, cid, outcome, **kw: cl.post(f"/customer/{cid}/contact", data=dict(  # noqa: E731
+    {"csrf": tok, "outcome": outcome, "action": "Supportive call"}, **kw))
+opened = lambda cid: [(k, d) for k, d in con.execute(  # noqa: E731
+    "SELECT kind, due_date FROM followups WHERE CUSTOMER_NO = ? AND status = 'open' ORDER BY id", (cid,))]
+day = lambda n: (today + _td(days=n)).isoformat()  # noqa: E731
+log(col, ctok, fa, "Reached - will pay on time", promise_date=day(5))
+assert opened(fa) == [("promise", day(5))], opened(fa)                                     # promised date from the form
+log(col, ctok, fb, "Reached - will pay on time", next="/alerts")                            # one-click Promised: + promise_days
+assert opened(fb) == [("promise", day(7))], opened(fb)
+log(col, ctok, fc, "No answer")
+assert opened(fc) == [("retry", day(2))], opened(fc)
+log(col, ctok, fd, "Reached - plan agreed")
+assert opened(fd) == [("plan_check", day(1))], opened(fd)
+log(col, ctok, fa, "Referred to team lead")
+assert opened(fa) == [("promise", day(5)), ("escalation", day(0))], opened(fa)
+log(col, ctok, fa, "Paid - resolved")
+assert not opened(fa) and {r for (r,) in con.execute("SELECT result FROM followups WHERE CUSTOMER_NO = ?", (fa,))} == {"resolved"}
+n_before = con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+log(col, ctok, ff, "Reached - will pay on time", promise_date=day(-1))                     # past date: refused, nothing logged
+assert con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == n_before and not opened(ff)
+for _ in range(3):                                                                          # contact limit (3 in 30 days)
+    log(col, ctok, fe, "No answer")
+assert opened(fe) == [("escalation", day(0))], opened(fe)                                  # 3rd no-answer: the lead decides
+assert con.execute("SELECT COUNT(*) FROM followups WHERE CUSTOMER_NO = ? AND result IN ('superseded', 'contacted')",
+                   (fe,)).fetchone()[0] == 2                                                # earlier retries closed, not piled up
+lead_id = con.execute("SELECT id FROM users WHERE username = 'lead1'").fetchone()[0]
+assert _fu.on_contact(con, ctl, "No answer", lead_id) is None                              # control group: never a task
+assert not con.execute("SELECT 1 FROM followups WHERE CUSTOMER_NO = ?", (ctl,)).fetchone()
+other2 = next(c for (c,) in con.execute(
+    "SELECT sc.CUSTOMER_NO FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO JOIN users u ON u.id = c.assigned_to "
+    "WHERE sc.in_scope = 1 AND u.username = 'collector2' ORDER BY 1") if not scoring.in_control(c, st))
+log(lead, ltok, other2, "Reached - will pay on time")
+fid = lambda cid, kind: con.execute("SELECT id FROM followups WHERE CUSTOMER_NO = ? AND kind = ? AND status = 'open'",  # noqa: E731
+                                    (cid, kind)).fetchone()[0]
+page = col.get("/followups?tab=upcoming").get_data(as_text=True)
+assert fb in page and other2 not in page                                                    # collectors: own clients only
+assert other2 in lead.get("/followups?tab=upcoming").get_data(as_text=True) and fe in lead.get("/followups").get_data(as_text=True)
+close = lambda cl, tok, f, result, **kw: cl.post(f"/followups/{f}/close", data=dict(  # noqa: E731
+    {"csrf": tok, "result": result, "next": "/followups?tab=upcoming"}, **kw))
+assert close(col, ctok, fid(other2, "promise"), "kept").status_code == 403                 # not their client
+assert close(risk, rtok, fid(fb, "promise"), "kept").status_code == 403                    # risk: view only
+assert close(col, ctok, fid(fb, "promise"), "done").status_code == 400                     # not a result for a promise
+assert close(col, ctok, fid(fe, "escalation"), "done").status_code == 403                  # escalations: team lead
+resp = close(col, ctok, fid(fb, "promise"), "kept")
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/followups?tab=upcoming")
+assert con.execute("SELECT result, closed_by FROM followups WHERE CUSTOMER_NO = ? AND kind = 'promise'", (fb,)).fetchone()[0] == "kept"
+assert con.execute("SELECT detail FROM audit WHERE action = 'close follow-up' ORDER BY id DESC LIMIT 1").fetchone()[0] == f"{fb}: promise -> kept"
+assert close(lead, ltok, fid(fe, "escalation"), "done", note="Agreed a call on Sunday").status_code == 302
+assert con.execute("SELECT note FROM followups WHERE CUSTOMER_NO = ? AND kind = 'escalation'", (fe,)).fetchone()[0] == "Agreed a call on Sunday"
+con.execute("UPDATE followups SET due_date = ? WHERE CUSTOMER_NO = ? AND kind = 'retry'", (day(0), fc))
+con.commit()
+assert fc in col.get("/followups").get_data(as_text=True)                                   # due today: on Today
+close(col, ctok, fid(fc, "retry"), "later")
+assert opened(fc) == [("retry", day(2))]                                                    # moved on, still open
+close(col, ctok, fid(fd, "plan_check"), "confirmed")
+log(lead, ltok, ff, "Reached - will pay on time")
+close(lead, ltok, fid(ff, "promise"), "broken")                                            # broken: back on the call list
+page = lead.get("/alerts?tiers=all").get_data(as_text=True)
+assert re.search(r'id="c-(\d+)"', page).group(1) == ff and "s-promise-broken" in page.split(f'id="c-{ff}"')[1].split("</tr>")[0]
+assert "Promise broken" in lead.get(f"/customer/{ff}").get_data(as_text=True)
+kept, brk = (con.execute(f"SELECT COUNT(*) FROM followups WHERE kind = 'promise' AND result = '{r}'").fetchone()[0] for r in ("kept", "broken"))
+assert (kept, brk) == (1, 1) and _fu.rate(3, 1) == 0.75 and _fu.rate(0, 0) is None
+S2 = _fu.stats(con)
+assert S2["kept_rate"] == 0.5 and S2["plans_ok"] == 1 and S2["plans_broken"] == 0 and S2["avg_days"] is not None, S2
+assert S2["due_today"] == con.execute("SELECT COUNT(*) FROM followups WHERE status = 'open' AND due_date = ?", (day(0),)).fetchone()[0]
+for tab in ("today", "upcoming", "closed", "awn"):                                           # sub-tabs and tiles render
+    page = lead.get(f"/followups?tab={tab}").get_data(as_text=True)
+    assert all(x in page for x in ("Promise-kept rate", "Average days to close", "Plans on track", "Awn calls (simulated)",
+                                   'class="tabs"', 'class="filter-bar"')), tab
+    assert ">50%<" in page, tab
+page = lead.get("/followups?tab=closed").get_data(as_text=True)
+assert "Kept" in page and "Broken" in page and 'class="tab on"' in page and "tip-followups_page" in page and "tip-actions_page" not in page
+page = col.get("/followups?tab=upcoming").get_data(as_text=True)
+assert f'/followups/{fid(fc, "retry")}/close' in page and 'name="csrf"' in page and "Try again later" in page
+assert "Run Awn now" in lead.get("/followups?tab=awn").get_data(as_text=True) and "Run Awn now" not in col.get("/followups?tab=awn").get_data(as_text=True)
+page = col.get(f"/customer/{fc}").get_data(as_text=True)
+assert "Open follow-ups" in page and "Call again" in page and 'name="promise_date"' in page and 'id="log-contact"' in page
+assert "Follow-ups due today" in col.get("/").get_data(as_text=True)
+assert "promise-kept rate" in lead.get("/insights").get_data(as_text=True)
+resp = lead.get("/followups/export.csv?tab=closed")
+body = resp.get_data(as_text=True)
+assert resp.status_code == 200 and body.startswith("﻿") and list(_csv.reader(io.StringIO(body[1:])))[0] == _app.FU_CSV
+assert _json.loads(con.execute("SELECT detail FROM audit WHERE action = 'export follow-ups' ORDER BY id DESC LIMIT 1").fetchone()[0])["tab"] == "closed"
+rows = list(_csv.reader(io.StringIO(col.get("/followups/export.csv?tab=upcoming").get_data(as_text=True)[1:])))[1:]
+assert rows and {r[0] for r in rows} <= mine1                                               # collectors: own only
+resp = lead.get("/actions?show=sms")                                                         # old Action Log: the Awn sub-tab
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/followups?tab=awn&show=sms")
+assert lead.get("/actions").headers["Location"].endswith("/followups?tab=awn")
+# The monthly sheet closes what it can check: only tasks made before its REPORT_DATE (1/31/2026).
+sc_of = {c: (i, nd, na) for c, i, nd, na in con.execute("SELECT CUSTOMER_NO, in_scope, next_due, next_amount FROM scores")}
+ok_c = next(c for c, (i, nd, na) in sc_of.items() if i and not na and not con.execute("SELECT 1 FROM followups WHERE CUSTOMER_NO = ?", (c,)).fetchone())
+unpaid_c = next(c for c, (i, nd, na) in sc_of.items() if i and not nd and (na or 0) > 0 and c not in (ctl, nonctl))  # real OVD1
+late_c = next(c for c, (i, nd, na) in sc_of.items() if not i)
+con.execute("INSERT INTO customers (CUSTOMER_NO, RM_SEGMENT) VALUES ('999999990', 'Retail')")  # no longer owing: not in scores
+old, new_ = "2026-01-10T10:00:00", _dt.now().isoformat(timespec="seconds")
+seeded = {(ok_c, "promise", "2026-01-20", old): "kept", (unpaid_c, "promise", "2026-01-20", old): "broken",
+          (late_c, "promise", "2026-01-20", old): "broken", (ok_c, "plan_check", "2026-01-11", old): "on_track",
+          ("999999990", "retry", "2026-01-12", old): "resolved", (unpaid_c, "plan_check", "2026-01-11", old): "broken",
+          (late_c, "retry", "2026-01-12", old): None,                                            # still owing: stays open
+          (ok_c, "escalation", "2026-02-15", old): None, (unpaid_c, "retry", "2026-01-20", new_): None}  # made after REPORT_DATE
+ids = {k: con.execute("INSERT INTO followups (CUSTOMER_NO, kind, due_date, created_at) VALUES (?, ?, ?, ?)", k).lastrowid for k in seeded}
+promise_later = con.execute("INSERT INTO followups (CUSTOMER_NO, kind, due_date, created_at) VALUES (?, 'promise', '2026-02-15', ?)",
+                            (unpaid_c, old)).lastrowid                                       # not yet due on the sheet: open
+con.commit()
+assert risk.post("/rescore", data={"csrf": rtok}).status_code == 302                        # the same hook as the monthly upload
+for k, want in seeded.items():
+    got = con.execute("SELECT status, result, closed_by FROM followups WHERE id = ?", (ids[k],)).fetchone()
+    assert (got[1] if want else got[0]) == (want or "open") and got[2] is None, (k, tuple(got))
+assert con.execute("SELECT status FROM followups WHERE id = ?", (promise_later,)).fetchone()[0] == "open"
+assert "kept" in con.execute("SELECT detail FROM audit WHERE action = 'follow-ups closed by the monthly sheet' ORDER BY id DESC").fetchone()[0]
+assert "Promise broken" in lead.get(f"/customer/{unpaid_c}").get_data(as_text=True)
+# Demo phones: 10 digits starting 070, stable across runs, never over a real mobile.
+dm = _app.demo_mobile("100000001")
+assert len(dm) == 10 and dm.isdigit() and dm.startswith("070") and dm == _app.demo_mobile("100000001") != _app.demo_mobile("100000002")
+con.execute("UPDATE customers SET mobile = '+962 79 123 4567', mobile_demo = 0 WHERE CUSTOMER_NO = ?", (fa,))
+con.execute("UPDATE customers SET mobile = NULL WHERE CUSTOMER_NO = ?", (fb,))
+_app.fill_demo_phones(con)
+con.commit()
+assert tuple(con.execute("SELECT mobile, mobile_demo FROM customers WHERE CUSTOMER_NO = ?", (fa,)).fetchone()) == ("+962 79 123 4567", 0)
+assert tuple(con.execute("SELECT mobile, mobile_demo FROM customers WHERE CUSTOMER_NO = ?", (fb,)).fetchone()) == (_app.demo_mobile(fb), 1)
+page = col.get(f"/customer/{fb}").get_data(as_text=True)
+assert "demo-badge" in page and "070 is not issued in Jordan" in page and _app.demo_mobile(fb) in page
+assert "demo-badge" not in col.get(f"/customer/{fa}").get_data(as_text=True)
+# Awn live: never dials or texts a demo number (mocked API, nothing leaves the machine).
+real_c = next(r["CUSTOMER_NO"] for r in _app.awn_candidates(con, st))
+con.execute("UPDATE customers SET mobile = '+962 79 000 0001', mobile_demo = 0 WHERE CUSTOMER_NO = ?", (real_c,))
+con.commit()
+awn.save_config("https://awn.test.internal", "awn-test-key-123456")
+dialled = []
+awn.urllib.request.urlopen = lambda req, timeout: dialled.append(_json.loads(req.data)["to"]) or FakeResp(
+    b'{"call_id": "C-2", "status": "completed", "outcome": "promise_to_pay", "summary": "Will pay", "transcript": []}')
+assert awn.mode() == "live" and all(not r["mobile_demo"] for r in _app.awn_candidates(con, st))
+_app.run_awn(con)
+awn.urllib.request.urlopen = real_urlopen
+awn.clear_config()
+assert dialled and set(dialled) == {"+962 79 000 0001"}, dialled                            # only the real number
+assert opened(real_c) == [("promise", day(7))]                                              # unpaid: + promise_days
+# Awn in simulation finds the OVD1 clients (due today, the report date as instalment date); transfers become hand-offs.
+cands = _app.awn_candidates(con, st)
+assert cands and all(r["unpaid"] and r["next_due"] == "2026-01-31" for r in cands)
+real_call = awn.place_call
+awn.place_call = lambda ctx: {"ref": "SIM-CALL-1", "answered": True, "intent": "asked_for_human", "feedback": "A person, please",
+                              "solution": "Transferred", "outcome": "transferred", "transcript": [], "mode": "simulation"}
+counts = _app.run_awn(con)
+awn.place_call = real_call
+assert counts.get("transferred") == len(cands)
+for r in cands:
+    assert ("awn_handoff", day(0)) in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
+assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= len(cands)
+assert not _app.awn_candidates(con, st)                                                     # actioned: not twice for this instalment
+h1, h2 = cands[0]["CUSTOMER_NO"], cands[-1]["CUSTOMER_NO"]
+a1 = con.execute("SELECT source_id FROM followups WHERE CUSTOMER_NO = ? AND kind = 'awn_handoff'", (h1,)).fetchone()[0]
+lead.post(f"/actions/{a1}/handled", data={"csrf": ltok, "outcome": "Reached - will pay on time", "note": "Called back"})
+assert con.execute("SELECT result FROM followups WHERE source_id = ? AND kind = 'awn_handoff'", (a1,)).fetchone()[0] == "done"
+close(lead, ltok, fid(h2, "awn_handoff"), "done")
+assert con.execute("SELECT a.status FROM action_log a JOIN followups f ON f.source_id = a.id WHERE f.CUSTOMER_NO = ? AND f.kind = 'awn_handoff'",
+                   (h2,)).fetchone()[0] == "Handled"                                         # the Awn log follows
+# Arabic labels on the Follow-up tab.
+lead.get("/lang/ar?next=/followups")
+page = lead.get("/followups").get_data(as_text=True)
+assert all(x in page for x in (">المتابعة<", "نسبة الوفاء بالوعود", "مكالمات عون (محاكاة)", "متوسط أيام الإغلاق", "تصدير (CSV)")), "Arabic"
+lead.get("/lang/en?next=/followups")
+
+# 30. Appearance: Light by default, Dark as a per-user choice in Settings -> Appearance (every role).
+c30, tok30 = client_for("collector1")
+assert 'data-theme="light"' in c30.get("/").get_data(as_text=True)
+page = c30.get("/settings?tab=appearance").get_data(as_text=True)
+assert page.count('name="theme"') == 2 and "Appearance" in page
+assert c30.post("/settings/theme", data={"csrf": tok30, "theme": "neon"}).status_code == 400
+assert c30.post("/settings/theme", data={"csrf": tok30, "theme": "dark"}).status_code == 302
+assert 'data-theme="dark"' in c30.get("/alerts").get_data(as_text=True)
+assert 'data-theme="light"' in client_for("lead1")[0].get("/").get_data(as_text=True)   # one user's choice only
+c30.post("/settings/theme", data={"csrf": tok30, "theme": "light"})
+css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "style.css"), encoding="utf-8").read()
+assert ':root[data-theme="light"]' in css and "--chart-high: #C6311D" in css
 
 print("All Nabd checks passed.")

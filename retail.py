@@ -242,8 +242,12 @@ def train(con, path):
     hist = [x for x in recs if SEASONED <= x["mob"] < LOOKBACK]
     if not hist:
         raise ValueError("No clients started 12-48 months before the report date")
-    newest_year = max(x["start"].year for x in hist if x["mob"] >= SEASONED)
-    test = np.array([x["start"].year == newest_year for x in hist])
+    # Test on the newest 12 months of seasoned starts (12-23 months on book), train on the older ones: works for a
+    # sheet from any month, not just December.
+    test = np.array([x["mob"] < SEASONED + 12 for x in hist])
+    label = lambda xs: f"{min(xs):%b %Y}–{max(xs):%b %Y}"  # noqa: E731
+    test_label = label([x["start"] for x, t in zip(hist, test) if t])
+    train_label = label([x["start"] for x, t in zip(hist, test) if not t])
     y = np.array([x["late"] for x in hist])
     if y[~test].sum() < 30 or y[test].sum() < 10:
         raise ValueError(f"Too few clients 30+ days late to learn from ({int(y.sum())})")
@@ -284,7 +288,7 @@ def train(con, path):
     meta = {"winner": winner, "candidates": compared,
             "trained_at": datetime.now().isoformat(timespec="seconds"), "report_date": report,
             "rows": len(hist), "events": int(y.sum()), "base_rate": float(y.mean()),
-            "train_years": [min(x["start"].year for x in hist), newest_year - 1], "test_year": newest_year,
+            "train_years": train_label.split("–"), "test_year": test_label,
             "test": m, "importance": importance, "calibration": calibration, "fairness": fairness, "cutoffs": cut,
             "features": [LABELS[f] for f in FEATURES], "label_days": LABEL_DAYS}
     joblib.dump({"model": final, "vocab": vocab, "meta": meta}, path)
@@ -510,7 +514,8 @@ def score_portfolio(con, bundle, explain_from=None):
 
 
 def load_into_nabd(con, collectors):
-    """Make the latest sheet Nabd's customers and facilities, with the sheet's own fields and values.
+    """Make the latest sheet Nabd's customers and facilities, with the sheet's own fields and values (safe to rerun
+    every month: existing clients are updated in place).
 
     Fields the sheet does not hold (mobile, instalment, due day, salary, monthly behaviour) stay empty: nothing
     is invented for a real client. Customers go to collectors by BRANCH_CODE so a branch has one owner.
@@ -529,9 +534,17 @@ def load_into_nabd(con, collectors):
                       sheet_date(parse_date(r["START_DATE"])) or None, sheet_date(parse_date(r["MATURITY_DATE"])) or None,
                       r["ACC_STATUS"] or "", int(num(r["NUMBER_OF_DUEDAY"]) or 0),
                       num(r["OVERDUE_PRINCIPAL_LCY"]), num(r["OVERDUE_INT_COMM_LCY"])))
+    # A client already in Nabd keeps their collector (and contacts, overrides); their sheet fields are refreshed.
     con.executemany("INSERT INTO customers (CUSTOMER_NO, RM_SEGMENT, ECONOMIC_SECTOR, ECONOMIC_SECTOR_DESC, assigned_to, "
                     "CUSTOMER_NAME1, GENDER, NATIONALITY, RESIDENT, RM_DESC, BRANCH_CODE, BRANCH_NAME, CIF_STATUS, "
-                    "CUSTOMER_DORMANT) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cust.values())
+                    "CUSTOMER_DORMANT) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(CUSTOMER_NO) DO UPDATE SET RM_SEGMENT=excluded.RM_SEGMENT, "
+                    "ECONOMIC_SECTOR=excluded.ECONOMIC_SECTOR, ECONOMIC_SECTOR_DESC=excluded.ECONOMIC_SECTOR_DESC, "
+                    "CUSTOMER_NAME1=excluded.CUSTOMER_NAME1, GENDER=excluded.GENDER, NATIONALITY=excluded.NATIONALITY, "
+                    "RESIDENT=excluded.RESIDENT, RM_DESC=excluded.RM_DESC, BRANCH_CODE=excluded.BRANCH_CODE, "
+                    "BRANCH_NAME=excluded.BRANCH_NAME, CIF_STATUS=excluded.CIF_STATUS, "
+                    "CUSTOMER_DORMANT=excluded.CUSTOMER_DORMANT", cust.values())
+    con.execute("DELETE FROM products")  # facilities are as of the latest REPORT_DATE only
     con.executemany("INSERT INTO products (CUSTOMER_NO, ACCOUNT, SUB_TYPE, GL_DESC, CCY, JOD, AMOUNT_DISBURSED_LCY, "
                     "DEBIT_INTEREST_RATE, START_DATE, MATURITY_DATE, ACC_STATUS, NUMBER_OF_DUEDAY, OVERDUE_PRINCIPAL_LCY, "
                     "OVERDUE_INT_COMM_LCY) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", prods)

@@ -1,6 +1,6 @@
 <section class="hero">
   <div class="eyebrow">Machine learning · trained, tested, calibrated</div>
-  <h1>The early-warning model</h1>
+  <h1>{{ t('The early-warning model') }}</h1>
   {% if meta and meta.kind == 'snapshot' %}
   <p>Trained on the Retail DATA sheet ({{ meta.report_date }}). The sheet is one date, so the model learns what clients who have just slipped into early arrears (1–29 days past due) look like, then scores every client who is still up to date by how closely they match. It is tested on clients it never saw and compared with a simple benchmark.</p>
   {% else %}
@@ -11,7 +11,7 @@
 
 {% if not meta %}
 <div class="card"><p>No model trained yet: Nabd is scoring with the rule scorecard.</p>
-{% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Train the model</button></form>{% endif %}</div>
+{% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ t('Train the model') }}</button></form>{% endif %}</div>
 {% else %}
 {% set w = meta.deployed_oot %}
 {% if meta.data_source == 'synthetic' %}<p class="note">Trained on <b>synthetic</b> data. These numbers prove the pipeline works; real precision is only known after retraining on the bank's own history.</p>{% endif %}
@@ -84,7 +84,7 @@
       {% endif %}
       </tbody>
     </table>
-    {% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Retrain now</button></form>{% endif %}
+    {% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ t('Retrain now') }}</button></form>{% endif %}
   </section>
 </div>
 {% endif %}

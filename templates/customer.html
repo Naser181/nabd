@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ c.CUSTOMER_NO }}{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('queue') }}">← Alerts</a></p>
+<p><a href="{{ url_for('queue') }}">{{ t('← Alerts') }}</a></p>
 <div class="head">
-  <h1><span class="muted small">CUSTOMER_NO</span> {{ c.CUSTOMER_NO }} {% if tier %}<span class="pill t-{{ tier|lower }}">{{ tier }}</span>{% endif %}
-    {% if sc and sc.in_scope %}<span class="status s-{{ status|lower|replace(' ', '-') }}">{{ status }}</span>{% endif %}</h1>
+  <h1><span class="muted small">CUSTOMER_NO</span> <bdi>{{ c.CUSTOMER_NO }}</bdi> {% if tier %}<span class="pill t-{{ tier|lower }}">{{ t(tier) }}</span>{% endif %}
+    {% if sc and sc.in_scope %}<span class="status s-{{ status|lower|replace(' ', '-') }}">{{ t(status) }}</span>{% endif %}
+    {% if control and sc and sc.in_scope %}<span class="control-badge" tabindex="0" data-tip="{{ t('Held back from every contact (staff and Awn) so Nabd can measure its real effect. Leave this client alone.') }}">{{ t('Control group: do not contact') }}</span>{% endif %}</h1>
   {% if in_sheet %}
   <p class="muted">{{ c.CUSTOMER_NAME1 }} · {{ c.RM_SEGMENT }} · {{ c.BRANCH_NAME }} · Collector: {{ c.collector or '–' }}{% if user.role in ('lead', 'risk') %} · <a href="{{ url_for('retail_record', customer_no=c.CUSTOMER_NO) }}">All 54 fields in the Retail DATA sheet</a>{% endif %}</p>
   {% else %}
@@ -20,6 +21,7 @@
   {% if sc and sc.in_scope %}
   <section class="card">
     <h2>Risk</h2>
+    <p class="summary" tabindex="0" data-tip="Built only from what Nabd stores for this client: the risk level, the deployed model's chance, the top AI reasons and the top rule signals below. Nothing is added.">{{ summary }}</p>
     {% set pct = sc.probability * 100 %}
     <div class="gauge">
       <svg viewBox="0 0 120 120" role="img" aria-label="{{ '%.0f'|format(pct) }} percent chance of missing a payment">
@@ -63,7 +65,7 @@
     {% if in_sheet %}<p class="small muted">Off for real clients: their data stays in the bank.</p>
     {% elif user.role in ('lead', 'risk') %}
       {% if jev_on %}<form method="post" action="{{ url_for('eval_jev', cid=c.CUSTOMER_NO) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="secondary">Ask Jev to check this decision</button></form>
+        <button class="secondary">{{ t('Ask Jev to check this decision') }}</button></form>
         <p class="small muted">Sends anonymised ratios and signal names only, no ID, name or amounts.</p>
       {% else %}<p class="small muted">Not connected. Credit risk can connect it in {% if user.role == 'risk' %}<a href="{{ url_for('settings') }}#jev">Settings</a>{% else %}Settings{% endif %}, after bank, privacy and CBJ approval.</p>{% endif %}
     {% endif %}
@@ -82,20 +84,6 @@
 
 {% if sc and sc.in_scope %}
 <div class="grid">
-  <section class="card" id="brief">
-    <h2>Case brief <span class="muted small">written by {{ brief.generator if brief else (slm_name if slm_on else 'template') }}</span></h2>
-    {% if brief %}
-      <p class="brief-text">{{ brief.text }}</p>
-      <p><span class="status v-{{ {'Accurate': 'agree', 'Needs review': 'review', 'Inaccurate': 'disagree'}[brief.verdict] }}">Eval Agent: {{ brief.verdict }} · {{ brief.score }}/100</span>
-        <span class="muted small">{{ brief.at.replace('T', ' ') }} · {{ '%.1f'|format((brief.ms or 0) / 1000) }} s</span></p>
-      {% if brief_issues %}<ul class="findings">{% for i in brief_issues %}<li>{{ i }}</li>{% endfor %}</ul>
-      {% else %}<p class="small muted">Every number and claim matches the facts Nabd gave the model.</p>{% endif %}
-    {% else %}<p class="muted">No brief yet.</p>{% endif %}
-    <form method="post" action="{{ url_for('customer_brief', cid=c.CUSTOMER_NO) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="secondary">{{ 'Rewrite brief' if brief else 'Write brief' }}</button></form>
-    <p class="small muted">The model runs on this server and is given only the checked facts above. A brief supports the collector; it is never sent to the customer.</p>
-  </section>
-
   <section class="card">
     <h2>Scenario forecasts <span class="muted small">next 60 days</span></h2>
     {% if forecasts %}
@@ -126,29 +114,51 @@
 
 <div class="grid">
 {% if user.role in ('collector', 'lead') and sc and sc.in_scope %}
+  {% if control %}
   <section class="card">
-    <h2>Log a contact</h2>
+    <h2>{{ t('Log a contact') }}</h2>
+    <p class="note">{{ t('Control group: do not contact') }}. This client is held back from every contact so the bank can measure what Nabd really changes. Contacts can't be logged for them.</p>
+  </section>
+  {% else %}
+  <section class="card" id="log-contact">
+    <h2>{{ t('Log a contact') }}</h2>
     <form method="post" action="{{ url_for('log_contact', cid=c.CUSTOMER_NO) }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>Outcome <select name="outcome" required>{% for o in outcomes %}<option>{{ o }}</option>{% endfor %}</select></label>
+      <label data-tip="{{ t('With Reached - will pay on time: the date the client promised. Empty: Nabd checks after the Settings promise days.') }}">{{ t('Promised date (optional)') }}
+        <input type="date" name="promise_date" min="{{ today.isoformat() }}"></label>
       <label>Action taken <select name="action" required>{% for a in actions %}<option>{{ a }}</option>{% endfor %}</select></label>
       <label>A change shown was factually wrong (optional)
         <select name="disputed_reason"><option value="">No</option>{% for s in signals %}<option value="{{ s.code }}">{{ s.code }}: {{ s.reason }}</option>{% endfor %}</select></label>
       <label>Notes <textarea name="notes" rows="3" maxlength="1000" placeholder="Circumstances, agreed next step"></textarea></label>
-      <button>Save contact</button>
+      <button>{{ t('Save contact') }}</button>
     </form>
   </section>
+  {% endif %}
   <section class="card">
-    <h2>Override risk level</h2>
+    <h2>{{ t('Override risk level') }}</h2>
     <form method="post" action="{{ url_for('override', cid=c.CUSTOMER_NO) }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>New level <select name="tier"><option value="">Clear override</option>{% for t in tiers %}<option {{ 'selected' if sc.override_tier == t }}>{{ t }}</option>{% endfor %}</select></label>
       <label>Reason (required) <input name="reason" maxlength="300" placeholder="e.g. employer delayed all salaries this month"></label>
-      <button class="secondary">Save override</button>
+      <button class="secondary">{{ t('Save override') }}</button>
     </form>
   </section>
 {% endif %}
 </div>
+
+{% if open_fu %}
+<section class="card fu-card" id="follow-ups" aria-labelledby="fu-title">
+  <h2 id="fu-title" tabindex="0" data-tip="{{ t('Open follow-up tasks for this client, from their contact outcomes') }}">{{ t('Open follow-ups') }}</h2>
+  <table class="small"><thead><tr><th>{{ t('Task') }}</th><th>{{ t('Due date') }}</th><th>{{ t('From') }}</th></tr></thead><tbody>
+  {% for f in open_fu %}{% set title, todo = FU_KINDS[f.kind] %}
+    <tr><td><b>{{ t(title) }}</b> <span class="muted">{{ t(todo) }}</span></td>
+      <td class="nowrap"><span class="{{ 'due-urgent' if f.due_date < today.isoformat() }}">{{ f.due_date }}</span></td>
+      <td>{{ f.src_outcome or '–' }} · {{ f.by_name or '–' }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="small"><a href="{{ url_for('followups_page') }}">{{ t('Open the Follow-up tab →') }}</a></p>
+</section>
+{% endif %}
 
 <section class="card">
   <h2>Facilities <span class="muted small">as in the Retail DATA sheet</span></h2>
@@ -180,7 +190,7 @@
       <div><dt>BRANCH_CODE · BRANCH_NAME</dt><dd>{{ c.BRANCH_CODE }} · {{ c.BRANCH_NAME or '–' }}</dd></div>
       <div><dt>CIF_STATUS</dt><dd>{% if c.CIF_STATUS %}<span class="status {{ 'v-agree' if c.CIF_STATUS == 'NORM' else 'v-review' }}">{{ c.CIF_STATUS }}</span>{% else %}–{% endif %}</dd></div>
       <div><dt>CUSTOMER_DORMANT</dt><dd>{{ c.CUSTOMER_DORMANT or '–' }}</dd></div>
-      <div><dt>Mobile number</dt><dd class="nowrap">{{ c.mobile or '–' }}</dd></div>
+      <div><dt>Mobile number</dt><dd class="nowrap"><bdi>{{ c.mobile or '–' }}</bdi>{% if c.mobile_demo %} <span class="demo-badge" tabindex="0" data-tip="{{ t(DEMO_TIP) }}">{{ t('demo') }}</span>{% endif %}</dd></div>
     </dl>
     <table class="holdings">
       <thead><tr><th>Holding</th><th>Details</th><th class="num">Amount</th></tr></thead>

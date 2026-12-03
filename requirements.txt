@@ -3,6 +3,3 @@ scikit-learn==1.9.1
 numpy==2.5.5
 scipy==1.18.1
 joblib==1.6.0
-# Local language model for case briefs (prebuilt CPU wheels):
-#   pip install llama-cpp-python==0.3.36 --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
-llama-cpp-python==0.3.36

@@ -1,0 +1,11 @@
+{# Branch / RM filter (GET). Keeps the page's other query parameters (tiers, view, y, m, d). #}
+<form class="filter-bar" method="get" action="{{ request.path }}" role="search" aria-label="{{ t('Filter by branch and RM') }}">
+  {% for k, v in request.args.items() if k not in ('branch', 'rm') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <label data-tip="{{ t('Only clients of this branch (BRANCH_NAME)') }}">{{ t('Branch') }}
+    <select name="branch"><option value="">{{ t('All') }}</option>{% for b in filter_opts.BRANCH_NAME %}<option {{ 'selected' if filt.branch == b }}>{{ b }}</option>{% endfor %}</select></label>
+  <label data-tip="{{ t('Only clients of this relationship manager (RM_DESC)') }}">{{ t('RM') }}
+    <select name="rm"><option value="">{{ t('All') }}</option>{% for r in filter_opts.RM_DESC %}<option {{ 'selected' if filt.rm == r }}>{{ r }}</option>{% endfor %}</select></label>
+  <button class="secondary" data-tip="{{ t('Show only the chosen branch and RM') }}">{{ t('Apply') }}</button>
+  {% if keep %}{% set rest = request.args.to_dict() %}{% set _ = rest.pop('branch', None) %}{% set _ = rest.pop('rm', None) %}
+  <a href="{{ url_for(request.endpoint, **rest) }}" data-tip="{{ t('Show every branch and RM again') }}">{{ t('Clear filter') }}</a>{% endif %}
+</form>
