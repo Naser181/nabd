@@ -6,7 +6,7 @@
 {% block content %}
 <div class="head">
   <h1>{{ t('Due-date calendar') }}</h1>
-  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}When installments fall due, how much, on which loan types, and what happened: paid, unpaid today, or moved to the collection phase. Status as of {{ report or rep }}{% if report %} (the Retail DATA sheet's REPORT_DATE){% endif %}. {{ '{:,}'.format(scheduled) }} installment loans scheduled.</p>
+  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}When installments fall due, how much, on which loan types, and what happened: paid, unpaid today, or moved to the collection phase. Status as of {{ (report or rep)|dt }}{% if report %} (the Retail DATA sheet's REPORT_DATE){% endif %}. {{ '{:,}'.format(scheduled) }} installment loans scheduled.</p>
   <p class="note small">Due dates are <b>estimated</b>: the installment day is the START_DATE's day of the month and the amount is what is owed ÷ months left to MATURITY_DATE, until the core system's schedule is connected. Cards and overdrawn accounts have no fixed installment and are not shown.</p>
 </div>
 {% include "_filter.html" %}
@@ -85,7 +85,7 @@
 
 {% if view == 'day' %}
 <section class="card">
-  <h2>Lenders due on {{ sel.strftime('%d %B %Y') }}</h2>
+  <h2>Lenders due on {{ sel|dt }}</h2>
   <div class="scroll"><table>
     <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>SUB_TYPE</th><th class="num">Installment (est.)</th><th>Outcome</th><th class="num">NUMBER_OF_DUEDAY</th><th>Risk</th></tr></thead>
     <tbody>{% for r in rows %}

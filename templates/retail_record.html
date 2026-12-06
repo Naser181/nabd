@@ -9,7 +9,7 @@
 
 {% for r in recs %}{% set s = scores.get((r.REPORT_DATE, r.ACCOUNT)) %}
 <section class="card">
-  <h2>ACCOUNT {{ r.ACCOUNT }} · REPORT_DATE {{ r.REPORT_DATE }}</h2>
+  <h2>ACCOUNT {{ r.ACCOUNT }} · REPORT_DATE {{ r.REPORT_DATE|dt }}</h2>
   {% if s %}
   <div class="tiles">
     <div class="tile {{ 't-high' if s.band == 'High' else 't-medium' if s.band == 'Medium' else 't-low' }}" tabindex="0" data-tip="Chance of being 30+ days past due once the financing has run 1–4 years, from past clients with the same start-of-financing profile.">
@@ -22,7 +22,7 @@
   <dl class="details sheet">
     {% for c in columns %}
     <div{% if role.get(c) %} tabindex="0" data-tip="{{ role[c] }}"{% endif %}><dt>{{ c }}{% if role.get(c) %} <span class="small muted">· {{ role[c] }}</span>{% endif %}</dt>
-      <dd>{{ r[c] if r[c] else '–' }}{% if c in dates and r[c] and read_date(r[c]) != r[c] %} <span class="small muted">({{ read_date(r[c]) }})</span>{% endif %}</dd></div>
+      <dd>{{ r[c] if r[c] else '–' }}{% if c in dates and r[c] and read_date(r[c]) != r[c] %} <span class="small muted">({{ read_date(r[c])|dt }})</span>{% endif %}</dd></div>
     {% endfor %}
   </dl>
 </section>

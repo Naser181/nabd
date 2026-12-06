@@ -28,7 +28,7 @@
   <h2 id="fu-empty-title">{{ t('No follow-ups yet on this data') }}</h2>
   <p>{{ t('A follow-up is created when a call outcome is logged (promise, no answer, plan, escalation) or when Awn calls a client. Neither has happened since this Retail DATA sheet was loaded, so every list is empty.') }}</p>
   <p class="small muted">{{ to_call }} {{ t('clients are High or Medium and waiting for a first contact.') }}
-    {% if last_awn %}{{ t('Awn last ran on') }} {{ last_awn.at[:16].replace('T', ' ') }}.{% else %}{{ t('Awn has not run yet.') }}{% endif %}</p>
+    {% if last_awn %}{{ t('Awn last ran on') }} {{ last_awn.at|dt }}.{% else %}{{ t('Awn has not run yet.') }}{% endif %}</p>
   {% if user.role in ('lead', 'risk') %}
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="followups"><input type="hidden" name="window" value="tomorrow">
@@ -50,12 +50,12 @@
   <tr id="f-{{ f.id }}" class="{{ 'row-high' if f.status == 'open' and f.due_date < today }}">
     <td class="nowrap"><a href="{{ url_for('customer', cid=f.CUSTOMER_NO) }}" dir="ltr">{{ f.CUSTOMER_NO }}</a><div class="small muted">{{ f.CUSTOMER_NAME1 }}</div></td>
     <td><b>{{ t(title) }}</b><div class="small muted">{{ t(todo) }}</div>{% if f.note %}<div class="small">{{ f.note }}</div>{% endif %}</td>
-    <td class="nowrap">{% if f.status == 'open' and f.due_date < today %}<span class="due-urgent">{{ f.due_date }}</span><div class="small due-urgent">{{ t('Overdue') }}</div>
-      {% else %}{{ f.due_date }}{% endif %}</td>
-    <td class="small">{{ f.src_outcome or '–' }}<div class="muted">{{ f.by_name or '–' }} · {{ f.created_at[:16].replace('T', ' ') }}</div></td>
+    <td class="nowrap">{% if f.status == 'open' and f.due_date < today %}<span class="due-urgent">{{ f.due_date|dt }}</span><div class="small due-urgent">{{ t('Overdue') }}</div>
+      {% else %}{{ f.due_date|dt }}{% endif %}</td>
+    <td class="small">{{ f.src_outcome or '–' }}<div class="muted">{{ f.by_name or '–' }} · {{ f.created_at|dt }}</div></td>
     <td>{% if f.tier %}<span class="pill t-{{ f.tier|lower }}">{{ t(f.tier) }}</span>{% elif f.in_scope == 0 %}<span class="muted small">{{ t('Past due') }}</span>{% else %}–{% endif %}</td>
     <td class="small">{% if f.status == 'closed' %}<span class="status r-{{ f.result }}">{{ t(FU_RESULTS.get(f.result, f.result)) }}</span>
-        <div class="muted">{{ f.closer or t('Monthly sheet') }} · {{ f.closed_at[:16].replace('T', ' ') }}</div>
+        <div class="muted">{{ f.closer or t('Monthly sheet') }} · {{ f.closed_at|dt }}</div>
       {% elif user.role in ('collector', 'lead') and (f.kind != 'escalation' or user.role == 'lead') %}
       <div class="fu-actions" role="group" aria-label="{{ t('Close the follow-up for') }} {{ f.CUSTOMER_NO }}">
         {% if f.kind == 'retry' %}<a class="button secondary" href="{{ url_for('customer', cid=f.CUSTOMER_NO) }}#log-contact" data-tip="{{ t('Open the contact form and log what the client said') }}">{{ t('Reached') }}</a>{% endif %}

@@ -45,7 +45,7 @@
   <tbody>
   {% for a in rows %}
   <tr class="{{ 'row-high' if a.status == 'Awaiting human' }}">
-    <td class="nowrap small">{{ a.at[:16].replace('T', ' ') }}{% if a.mode == 'simulation' %}<div class="muted">simulated</div>{% endif %}</td>
+    <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">simulated</div>{% endif %}</td>
     <td class="nowrap"><a href="{{ url_for('customer', cid=a.CUSTOMER_NO) }}">{{ a.CUSTOMER_NO }}</a><div class="small muted">{{ a.CUSTOMER_NAME1 }}</div></td>
     <td class="small">{{ a.trigger }}</td>
     <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}SMS{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>

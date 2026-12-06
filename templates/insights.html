@@ -26,7 +26,7 @@
 <section class="hero">
   <div class="eyebrow">{{ t('Insights · for management') }}</div>
   <h1>{{ t('What Nabd is telling us') }}</h1>
-  <p>The strategic picture in one page: how much risk is building before the collection phase, what is driving it, how well the model targets it, and the decisions needed next. Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
+  <p>The strategic picture in one page: how much risk is building before the collection phase, what is driving it, how well the model targets it, and the decisions needed next. Scored {{ scored_at|dt if scored_at else 'never' }}.</p>
   {% include "_pulse.html" %}
 </section>
 

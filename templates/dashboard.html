@@ -47,15 +47,15 @@
 {% if bi %}{% set C = bi.charts %}{% set arrow = '←' if lang == 'ar' else '→' %}
 {# ---------- Executive dashboard: leads and credit risk ---------- #}
 <section class="hero exec-hero" aria-labelledby="exec-head">
-  <div class="eyebrow">{{ t('Executive overview') }} · {{ t('Report date') }} <span dir="ltr">{{ bi.report or t('no monthly sheet yet') }}</span></div>
+  <div class="eyebrow">{{ t('Executive overview') }} · {{ t('Report date') }} <span dir="ltr">{{ bi.report|dt or t('no monthly sheet yet') }}</span></div>
   <h1 id="exec-head" class="sr-only">{{ fmt(bi.head) }}</h1>
   {# Four headline cards, each a share of the clients Nabd watches #}
   {% set W = [bi.watched, 1]|max %}
   <div class="hero-donuts">
     {% for n, big, label, sub, tip, href in (
-        (bi.call_week, '{:,}'.format(bi.call_week), 'clients need a call within 1 working week',
-         t('alerts unpaid today or due by') ~ ' ' ~ bi.week_end.strftime('%m/%d/%Y'),
-         'High and Medium alerts with an installment unpaid today or due within the next 5 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients', url_for('queue', tiers='call', **keep)),
+        (bi.call_week, '{:,}'.format(bi.call_week), 'clients need a call within 7 working days',
+         t('alerts unpaid today or due by') ~ ' ' ~ bi.week_end|dt,
+         'High and Medium alerts with an installment unpaid today or due within the next 7 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients', url_for('queue', tiers='call', **keep)),
         (bi.high, '{:,}'.format(bi.high), 'high-risk clients',
          t('Risk exposure') ~ ' ' ~ '{:,.0f}'.format(bi.high_exposure) ~ ' JOD ' ~ t('outstanding'),
          'Clients the model rates High; risk exposure is their outstanding balance on every facility', url_for('queue', tiers='high', **keep)),
@@ -75,7 +75,7 @@
     </a>
     {% endfor %}
   </div>
-  <p>{{ t('Good to see you,') }} {{ user.name.split()[0] }}. {{ t('Last scored') }} <span dir="ltr">{{ scored_at.replace('T', ' ') if scored_at else t('never') }}</span>{% if bi.prev_report %} · {{ t('changes are against the sheet of') }} <span dir="ltr">{{ bi.prev_report }}</span>{% endif %}.</p>
+  <p>{{ t('Good to see you,') }} {{ user.name.split()[0] }}. {{ t('Last scored') }} <span dir="ltr">{{ scored_at|dt if scored_at else t('never') }}</span>{% if bi.prev_report %} · {{ t('changes are against the sheet of') }} <span dir="ltr">{{ bi.prev_report|dt }}</span>{% endif %}.</p>
   {% include "_filter.html" %}
 </section>
 
@@ -84,7 +84,7 @@
   <a class="kpi{{ ' k-' ~ k.accent if k.accent }}" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt(k.tip) }}">
     <span class="kpi-label">{{ t(k.label) }}</span>
     <b class="kpi-value">{{ k.value }}{% if k.unit %} <small>{{ k.unit }}</small>{% endif %}</b>
-    {% if k.change %}<span class="delta {{ k.change.cls }}"><span aria-hidden="true">{{ k.change.arrow }}</span><span class="sr-only">{{ t(k.change.dir) }}</span> {{ k.change.text }} {{ t(k.change.word) }} <span class="delta-vs">{{ t('vs') }} <span dir="ltr">{{ bi.prev_report }}</span></span></span>
+    {% if k.change %}<span class="delta {{ k.change.cls }}"><span aria-hidden="true">{{ k.change.arrow }}</span><span class="sr-only">{{ t(k.change.dir) }}</span> {{ k.change.text }} {{ t(k.change.word) }} <span class="delta-vs">{{ t('vs') }} <span dir="ltr">{{ bi.prev_report|dt }}</span></span></span>
     {% else %}<span class="delta d-none">{{ t(k.no_compare) }}</span>{% endif %}
   </a>
   {% endfor %}
@@ -125,34 +125,21 @@
   </section>
 </div>
 
-<div class="grid">
-  <section class="card chart-card" aria-labelledby="fn-title">
-    <h2 id="fn-title">{{ t('Outcome funnel') }}</h2>
-    <p class="small muted">{{ t('From alert to a kept commitment: each step counts the alerted clients who reached it.') }}</p>
-    {{ bars(C.funnel, t('Outcome funnel')) }}
-    {{ table_view(t('Outcome funnel'), ['Step', 'Clients', 'Share of alerts'], bi.tables.funnel) }}
-  </section>
-
-  <section class="card chart-card" aria-labelledby="mix-title">
-    <h2 id="mix-title">{{ t('Risk mix') }}</h2>
-    {% if C.mix %}{% set c = C.mix %}
-    <p class="small muted">{% if bi.prev_report %}{{ t('Clients on both sheets: their level on the previous sheet and now.') }}{% else %}{{ t('Share of clients who owe the bank, by level, on this sheet. Movement appears after the next sheet.') }}{% endif %}</p>
-    {% if bi.prev_report %}<div class="legend"><span><i class="key k-dot k-past" aria-hidden="true"></i> {{ bi.prev_report }}</span><span><i class="key k-dot k-now" aria-hidden="true"></i> {{ bi.report }}</span></div>{% endif %}
-    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ t('Risk mix') }}">
-      {% for x, lab in c.ticks %}<line class="grid-line" x1="{{ x }}" x2="{{ x }}" y1="6" y2="{{ c.h - 6 }}"/>{% endfor %}
-      {% for r in c.rows %}
-      <g class="hit" tabindex="0" data-tip="{{ t(r.key) }}: {% if r.xp is not none %}{{ r.past }} ({{ bi.prev_report }}) → {% endif %}{{ r.exp }} ({{ '{:,}'.format(r.n) }} {{ t('clients') }})">
-        <rect class="hit-area" x="0" y="{{ r.y - 14 }}" width="{{ c.w }}" height="28"/>
-        <text class="cat" x="{{ c.x0 - 10 }}" y="{{ r.y }}" text-anchor="end" dominant-baseline="middle">{{ t(r.key) }}</text>
-        {% if r.xp is not none %}<line class="db-line" x1="{{ r.xp }}" x2="{{ r.xe }}" y1="{{ r.y }}" y2="{{ r.y }}"/><circle class="db-past" cx="{{ r.xp }}" cy="{{ r.y }}" r="5"/>{% endif %}
-        <circle class="dot" cx="{{ r.xe }}" cy="{{ r.y }}" r="6"/>
-        <text class="val" x="{{ c.x1 + 12 }}" y="{{ r.y }}" dominant-baseline="middle">{{ r.exp }}</text>
-      </g>{% endfor %}
-    </svg></div>
-    {{ table_view(t('Risk mix'), ['Level', 'Previous sheet', 'This sheet', 'Clients'], bi.tables.mix) }}
-    {% else %}<p class="muted">{{ t('No scored clients yet.') }}</p>{% endif %}
-  </section>
-</div>
+<section class="card chart-card" aria-labelledby="oc-title">
+  <h2 id="oc-title">{{ t('Outcome of alerts') }}</h2>
+  <p class="small muted">{{ t('Every High and Medium alert in one group, from not contacted yet to a kept promise or plan.') }}</p>
+  {% if C.pie %}{% set c = C.pie %}
+  <div class="pie-wrap">
+    <svg class="chart pie" viewBox="{{ -c.r - 4 }} {{ -c.r - 4 }} {{ 2 * c.r + 8 }} {{ 2 * c.r + 8 }}" role="img" aria-label="{{ t('Outcome of alerts') }}">
+      {% for sl in c.slices %}<path class="hit pie-s{{ sl.slot }}" d="{{ sl.d }}" tabindex="0" data-tip="{{ t(sl.label) }}: {{ '{:,}'.format(sl.n) }} {{ t('clients') }}, {{ '%.1f'|format(sl.share * 100) }}%"/>{% endfor %}
+    </svg>
+    <ul class="pie-legend">
+      {% for slot, label, n, share in c.legend %}<li><i class="key pie-k{{ slot }}" aria-hidden="true"></i><span>{{ t(label) }}</span><b>{{ '{:,}'.format(n) }}</b><span class="muted">{{ '%.0f'|format(share * 100) }}%</span></li>{% endfor %}
+    </ul>
+  </div>
+  {{ table_view(t('Outcome of alerts'), ['Group', 'Clients', 'Share of alerts'], bi.tables.outcome) }}
+  {% else %}<p class="muted">{{ t('No alerts.') }}</p>{% endif %}
+</section>
 {% include "_roi.html" %}
 
 {% else %}
@@ -160,7 +147,7 @@
 <section class="hero">
   <div class="eyebrow">{{ t('Early alerts · before the due date') }}</div>
   <h1>{{ t('Good to see you,') }} {{ user.name.split()[0] }}</h1>
-  <p>{{ t('Your customers. Nabd watches customers who are up to date and alerts you when their payment patterns change, so you can help before a payment is missed.') }} {{ t('Last scored') }} <span dir="ltr">{{ scored_at.replace('T', ' ') if scored_at else t('never') }}</span>.</p>
+  <p>{{ t('Your customers. Nabd watches customers who are up to date and alerts you when their payment patterns change, so you can help before a payment is missed.') }} {{ t('Last scored') }} <span dir="ltr">{{ scored_at|dt if scored_at else t('never') }}</span>.</p>
   {% include "_pulse.html" %}
 </section>
 

@@ -193,11 +193,15 @@ AR = {
     "Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
     "Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.": "لا يمكن لإدارة مخاطر الائتمان تسجيل المكالمات؛ ينشئ المحصلون وقادة الفرق مهام المتابعة من قائمة التنبيهات.",
     "Open my call list": "فتح قائمة اتصالاتي",
-    "clients need a call within 1 working week": "عميلًا يحتاجون إلى اتصال خلال أسبوع عمل واحد",
+    "Outcome of alerts": "نتيجة التنبيهات", "Group": "المجموعة",
+    "Every High and Medium alert in one group, from not contacted yet to a kept promise or plan.": "كل تنبيه مرتفع ومتوسط في مجموعة واحدة، من لم يُتصل به بعد إلى وعد أو خطة تم الالتزام بها.",
+    "Not contacted yet": "لم يُتصل به بعد", "Contacted, no commitment yet": "تم الاتصال، لا التزام بعد",
+    "Promised or plan agreed, not kept yet": "وعد أو خطة متفق عليها، لم يُلتزم بها بعد", "Kept the promise or plan": "التزم بالوعد أو الخطة",
+    "clients need a call within 7 working days": "عميلًا يحتاجون إلى اتصال خلال 7 أيام عمل",
     "alerts unpaid today or due by": "تنبيهات غير مسددة اليوم أو مستحقة حتى", "high-risk clients": "عميلًا عالي المخاطر",
     "Risk exposure": "التعرض للمخاطر", "outstanding": "رصيد قائم", "portfolio at risk": "من المحفظة معرضة للمخاطر",
     "flagged of": "عميلًا مُنبَّهًا من أصل", "monitored clients": "عميلًا تحت المراقبة",
-    "High and Medium alerts with an installment unpaid today or due within the next 5 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients": "تنبيهات مرتفعة ومتوسطة لديها قسط غير مسدد اليوم أو مستحق خلال أيام العمل الخمسة القادمة (الأحد إلى الخميس؛ تواريخ الاستحقاق تقديرية كما في التقويم)، كنسبة من العملاء تحت المتابعة",
+    "High and Medium alerts with an installment unpaid today or due within the next 7 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients": "تنبيهات مرتفعة ومتوسطة لديها قسط غير مسدد اليوم أو مستحق خلال أيام العمل السبعة القادمة (الأحد إلى الخميس؛ تواريخ الاستحقاق تقديرية كما في التقويم)، كنسبة من العملاء تحت المتابعة",
     "Clients the model rates High; risk exposure is their outstanding balance on every facility": "العملاء الذين يصنفهم النموذج مرتفعي المخاطر؛ التعرض للمخاطر هو رصيدهم القائم على جميع التسهيلات",
     "Flagged clients (High + Medium) ÷ monitored clients": "العملاء المُنبَّه عليهم (مرتفع + متوسط) ÷ العملاء تحت المراقبة", "Retraining… under a minute": "جارٍ إعادة التدريب… أقل من دقيقة",
     "Retrains automatically every day at 12:00 AM and re-scores every client (Windows Task Scheduler: Nabd nightly retrain). Use Retrain now only when you cannot wait for tonight.": "يُعاد التدريب تلقائياً كل يوم الساعة 12:00 منتصف الليل ويُعاد تقييم جميع العملاء (مجدول مهام Windows: Nabd nightly retrain). استخدم إعادة التدريب الآن فقط إذا لم تستطع الانتظار حتى الليلة.",
@@ -244,8 +248,8 @@ AR.update({
     "better": "أفضل", "worse": "أسوأ", "no change": "بلا تغيير",
     "First sheet: no comparison yet": "الكشف الأول: لا مقارنة بعد", "No promises to compare yet": "لا وعود للمقارنة بعد",
     "No monthly sheet yet: no comparison": "لا يوجد كشف شهري بعد: لا مقارنة",
-    "{a} clients need a call within 1 working week; {u} installments are unpaid today.":
-        "{a} عميلًا يحتاجون إلى اتصال خلال أسبوع عمل واحد؛ و{u} قسطًا غير مسدد اليوم.",
+    "{a} clients need a call within 7 working days; {u} installments are unpaid today.":
+        "{a} عميلًا يحتاجون إلى اتصال خلال 7 أيام عمل؛ و{u} قسطًا غير مسدد اليوم.",
     "{a} clients need a call before their next payment; {u} fall due within {d} days.":
         "{a} عميلًا يحتاجون إلى اتصال قبل قسطهم القادم؛ يستحق منها {u} خلال {d} أيام.",
     "No client needs a call today: {w} clients are up to date.": "لا يحتاج أي عميل إلى اتصال اليوم: {w} عميلًا ملتزمون بالسداد.",

@@ -778,3 +778,16 @@ tr.ai-flag td:first-child { box-shadow: inset 3px 0 0 var(--high); }
 [dir=rtl] tr.ai-flag td:first-child { box-shadow: inset -3px 0 0 var(--high); }
 
 button.busy { cursor: progress; opacity: .75; }
+
+/* Outcome pie: one-hue teal ramp, not contacted (step 1) to kept (step 4). Validated (dataviz, --ordinal) on both surfaces. */
+:root { --pie-1: #16605F; --pie-2: #1E8C8B; --pie-3: #46B9B9; --pie-4: #A6E3E3; }
+:root[data-theme="light"] { --pie-1: #5EBFBF; --pie-2: #2A9E9E; --pie-3: #137574; --pie-4: #004A49; }
+.pie-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s5, 24px); }
+svg.chart.pie { width: 220px; min-width: 0; max-width: 100%; height: auto; flex: none; margin-top: 0; }
+svg.chart.pie path { stroke: var(--surface-solid); stroke-width: 2; }   /* 2px surface gap between slices */
+.pie-s1, .pie-k1 { fill: var(--pie-1); background: var(--pie-1); } .pie-s2, .pie-k2 { fill: var(--pie-2); background: var(--pie-2); }
+.pie-s3, .pie-k3 { fill: var(--pie-3); background: var(--pie-3); } .pie-s4, .pie-k4 { fill: var(--pie-4); background: var(--pie-4); }
+.pie-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto 1fr auto auto; gap: var(--s2) var(--s3); align-items: center; min-width: 0; flex: 1 1 260px; }
+.pie-legend li { display: contents; }
+.pie-legend b { font-variant-numeric: tabular-nums; text-align: end; }
+.pie-legend .key { width: 12px; height: 12px; margin: 0; border-radius: 3px; }

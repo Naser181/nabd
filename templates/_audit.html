@@ -13,7 +13,7 @@
 <div class="scroll">
 <table class="small audit-table"><thead><tr><th>{{ t('When') }}</th><th>{{ t('User') }}</th><th>{{ t('Action') }}</th><th>{{ t('Detail') }}</th><th>{{ t('AI explanation') }}</th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'ai-flag' if r.verdict == 'Unusual' }}">
-  <td class="nowrap">{{ r.at.replace('T', ' ') }}</td><td>{{ r.username or 'system' }}</td><td>{{ r.action }}</td><td class="audit-detail">{{ r.detail }}</td>
+  <td class="nowrap">{{ r.at|dt }}</td><td>{{ r.username or 'system' }}</td><td>{{ r.action }}</td><td class="audit-detail">{{ r.detail }}</td>
   <td class="audit-ai-cell"><span class="status {{ 'v-review' if r.verdict == 'Unusual' else 'v-agree' }}">{{ t(r.verdict) }}</span>
     <div>{{ r.explanation }}</div>
     {% if r.reason %}<div class="ai-reason"><b>{{ t('Why it stands out') }}:</b> {{ r.reason }}</div>{% endif %}

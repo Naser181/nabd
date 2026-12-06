@@ -329,16 +329,19 @@ for pw in ("disabled", "", "awn"):
 risk.post("/settings/awn", data={"csrf": tok, "action": "save", "url": "http://not-https", "api_key": "abcdefghijkl"})
 assert awn.mode() == "simulation"                                                          # http:// refused
 
-# ROI: the arithmetic is consistent, the waterfall lands on the net, scenarios are ordered, collectors don't see it.
+# ROI: only the extra effect of contacting counts; arithmetic consistent; cautious < base; break-even is where net = 0.
 import roi as _roi  # noqa: E402
 from app import load_settings  # noqa: E402
 st = load_settings(con)
+assert "roi_cure_promise" not in st and st["roi_uplift"] == 0.15 and st["roi_roll_rate"] == 0.05   # old cure rates gone
 R = _roi.compute(con, st)
-assert abs(R["net"] - (R["total_benefit"] - R["total_cost"])) < 1e-6 and abs(R["roi"] - R["net"] / R["total_cost"]) < 1e-9
-assert abs(R["total_benefit"] - sum(R["benefits"].values())) < 1e-6 and abs(R["total_cost"] - sum(R["costs"].values())) < 1e-6
-assert abs(_roi.waterfall(R)["bars"][-1]["value"] - R["net"]) < 1e-6
-assert _roi.compute(con, st, 0.5)["roi"] < R["roi"] < _roi.compute(con, st, 1.25)["roi"]
-assert R["roi_ops"] < R["roi"]                                                           # credit-loss benefit adds on top
+assert abs(R["net"] - (R["benefit"] - R["cost"])) < 1e-6 and abs(R["roi"] - R["net"] / R["cost"]) < 1e-9
+assert abs(R["benefit"] - sum(R["benefits"].values())) < 1e-6 and abs(R["cost"] - sum(R["costs"].values())) < 1e-6
+assert abs(R["kept"] - R["late"] * 0.15) < 1e-9 and R["roi_cautious"] < R["roi"] and not R["measured"]
+assert abs(_roi.compute(con, st, R["break_even"])["net"]) < 1e-6                         # break-even effect: net exactly 0
+assert _roi.compute(con, st, 0.3)["measured"] and _roi.compute(con, st, 0.3)["roi"] > R["roi"]  # a measured effect replaces it
+assert abs(_roi.measured_uplift({"ready": True, "small": False, "diff": 0.02, "control": {"rate": 0.10}}) - 0.2) < 1e-9
+assert _roi.measured_uplift({"ready": True, "small": True, "diff": 0.02, "control": {"rate": 0.10}}) is None  # too few
 assert "Return on investment" not in risk.get("/").get_data(as_text=True)                 # roi_confirmed = 0: not on the Dashboard
 page = risk.get("/insights").get_data(as_text=True)                                         # on Insights: collapsed, an estimate
 assert re.search(r'<details class="card roi-estimate">\s*<summary[^>]*>Return on investment \(estimate', page), "ROI on Insights"
@@ -346,7 +349,7 @@ assert "How this is calculated" in page.split('class="card roi-estimate"')[1]
 form = dict(load_settings(con), csrf=tok, roi_confirmed="1")                                 # Finance confirms, through Settings
 assert risk.post("/settings", data=form).status_code == 302 and load_settings(con)["roi_confirmed"] == 1
 page = risk.get("/").get_data(as_text=True)
-assert "Return on investment" in page and page.count('<svg class="chart"') >= 2 and "How this is calculated" in page
+assert "Return on investment" in page and "ROI, cautious to base" in page and "How this is calculated" in page
 assert "assumptions confirmed by Finance" in page and "estimate, per month" not in page
 assert "Return on investment" not in coll.get("/").get_data(as_text=True)
 
@@ -506,17 +509,18 @@ assert "Trained on the Retail DATA sheet" in lead.get("/settings?tab=model").get
 page = lead.get("/").get_data(as_text=True)
 assert "Key insights and risks" not in page and "Recommended actions" not in page                 # removed on request
 for part in ('class="hero exec-hero"', 'class="kpis"',
-             "Where the risk is: branches", "Product mix", "Outcome funnel", "Risk mix"):
+             "Where the risk is: branches", "Product mix", "Outcome of alerts"):
     assert part in page, part
+assert "Outcome funnel" not in page and "Risk mix" not in page and page.count("pie-s") >= 1     # funnel -> pie, risk mix removed
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
 assert len(kpi_blocks) == 6 and all(b.count("First sheet: no comparison yet") == 1 for _, b in kpi_blocks), kpi_blocks[:1]
 assert "First sheet: no trend yet" not in page and "Trend across monthly sheets" not in page and 'class="chart sm"' not in page                    # empty state, not a fake line
 assert not re.search(r'class="delta d-(good|bad|flat)"', page)
 assert "How Nabd works" not in page and "fl-node" not in page and "Work these first" not in page   # redundant parts removed
-assert page.count("Show as table") >= 4 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
+assert page.count("Show as table") >= 3 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
 n_al = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium')").fetchone()[0]
 n_up = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND next_due IS NULL AND next_amount > 0").fetchone()[0]
-assert n_al and n_up and "clients need a call within 1 working week" in page and f"{n_up:,} installments are unpaid today" in page
+assert n_al and n_up and "clients need a call within 7 working days" in page and f"{n_up:,} installments are unpaid today" in page
 page = col.get("/").get_data(as_text=True)                                                     # collectors: their work, no BI
 assert "exec-hero" not in page and 'class="kpis"' not in page and "Recommended actions" not in page
 assert "Work these first" in page and "Follow-ups due today" in page
@@ -611,7 +615,7 @@ late_kpi = kpi_blocks[5][1]
 assert f"{late_now:,}" in late_kpi and ("no change" in late_kpi if not diff else
                                        f"{abs(diff):,} worse" in late_kpi if diff > 0 else f"{abs(diff):,} better" in late_kpi), late_kpi
 assert ("▲" if diff > 0 else "▼" if diff < 0 else "■") in late_kpi and "Clients past due" in page
-assert 'class="key k-dot k-past"' in page and page.count('class="db-past"') == 5                 # risk mix: then and now
+assert "Risk mix" not in page                                                                      # risk mix removed
 
 # 24. Branch / RM filter on Alerts, Calendar and Insights: narrows, bad values ignored, collectors stay limited.
 from datetime import timedelta as _td  # noqa: E402
@@ -1070,18 +1074,19 @@ if _b and _b.get("kind") == "snapshot":
     assert filled > 0 and filled == connect().execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1").fetchone()[0]
     print("scenario models:", {k: round(v.get("auc", 0), 3) if "auc" in v else v for k, v in _b["meta"]["scenarios"].items()})
 
-# 36. Dashboard headline: calls within 1 working week, high-risk count and exposure, unpaid today, portfolio at risk.
+# 36. Dashboard headline: calls within 7 working days, high-risk count and exposure, unpaid today, portfolio at risk.
 import insights  # noqa: E402
 from datetime import date as _d  # noqa: E402
-assert insights.working_week_end(_d(2026, 12, 6)) == _d(2026, 12, 10)          # Sunday -> Thursday
-assert insights.working_week_end(_d(2026, 12, 10)) == _d(2026, 12, 16)         # Thursday -> skips Fri/Sat -> Wednesday
-assert insights.working_week_end(_d(2026, 12, 11)) == _d(2026, 12, 17)         # Friday is off: Sunday..Thursday
+assert insights.working_days_end(_d(2026, 12, 6)) == _d(2026, 12, 14)          # Sunday: Sun-Thu, then Sun, Mon
+assert insights.working_days_end(_d(2026, 12, 10)) == _d(2026, 12, 20)         # Thursday: skips Fri/Sat twice
+assert insights.working_days_end(_d(2026, 12, 11)) == _d(2026, 12, 21)         # Friday is off: starts Sunday
+assert insights.working_days_end(_d(2026, 12, 6), 5) == _d(2026, 12, 10)
 import duecal  # noqa: E402
 _ln = {"day": 25, "start": _d(2024, 1, 25), "end": _d(2027, 1, 25)}
 assert duecal.next_due(_ln, _d(2026, 12, 6)) == _d(2026, 12, 25) and duecal.next_due(_ln, _d(2026, 12, 26)) == _d(2027, 1, 25)
 assert duecal.next_due(_ln, _d(2027, 1, 26)) is None                              # past maturity
 page = client_for("risk1")[0].get("/").get_data(as_text=True)
-for words in ("clients need a call within 1 working week", "high-risk clients", "Risk exposure", "installments unpaid today",
+for words in ("clients need a call within 7 working days", "high-risk clients", "Risk exposure", "installments unpaid today",
               "portfolio at risk", "monitored clients"):
     assert words in page, words
 assert "instalment" not in page.lower().replace("installment", "")              # spelling: installment
@@ -1093,5 +1098,16 @@ assert app_mod._csv_cell("Other Loans") == "Credit Card Loans"
 with app.test_request_context():
     from flask import render_template_string  # noqa: E402
     assert render_template_string("{{ x }}", x="Other Loans") == "Credit Card Loans"
+
+# 38. One date format on every screen: MM/DD/YYYY (the sheet's order), HH:MM when there is a time.
+from datetime import datetime as _dtm  # noqa: E402
+assert app_mod.show_date("2026-12-06") == "12/06/2026" and app_mod.show_date("2026-12-06T14:04:16") == "12/06/2026 14:04"
+assert app_mod.show_date("12/31/2025") == "12/31/2025" and app_mod.show_date("1/5/2026") == "01/05/2026"
+assert app_mod.show_date(_d(2026, 12, 10)) == "12/10/2026" and app_mod.show_date(_dtm(2026, 1, 2, 3, 4)) == "01/02/2026 03:04"
+assert app_mod.show_date(None) is None and app_mod.show_date("not a date") == "not a date"
+for url in ("/", "/alerts", "/followups", "/calendar", "/settings?tab=audit"):
+    html = client_for("risk1")[0].get(url).get_data(as_text=True)
+    shown_text = re.sub(r'<[^>]+>|value="[^"]*"', " ", html)                     # visible text only, not inputs/links
+    assert not re.search(r"20\d\d-\d\d-\d\d", shown_text), (url, re.search(r".{30}20\d\d-\d\d-\d\d.{10}", shown_text))
 
 print("All Nabd checks passed.")

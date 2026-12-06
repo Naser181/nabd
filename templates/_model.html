@@ -68,7 +68,7 @@
     <h2>Training run</h2>
     <table>
       <tbody>
-      <tr><td>Trained</td><td>{{ meta.trained_at.replace('T', ' ') }}</td></tr>
+      <tr><td>Trained</td><td>{{ meta.trained_at|dt }}</td></tr>
       <tr><td>Data</td><td>{{ meta.data_source }} · {{ meta.months[0] }} to {{ meta.months[1] }}</td></tr>
       {% if meta.kind == 'snapshot' %}
       <tr><td>Training rows</td><td>{{ '{:,}'.format(meta.rows) }} financed clients under 30 days past due, {{ '{:,}'.format(meta.events) }} in early arrears ({{ '%.1f'|format(meta.base_rate * 100) }}%)</td></tr>

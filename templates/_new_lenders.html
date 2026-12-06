@@ -11,7 +11,7 @@
   <div class="eyebrow">New lenders · from the Retail DATA sheet</div>
   <h2 class="nl-title">New lenders: which new clients are likely to fall behind</h2>
   {% if nl %}
-  <p>Learned from what happened to clients who started financing 1–4 years before the report date of {{ nl.report }}, then applied to every client who started in the last 12 months. Records keep the sheet's own fields, as everywhere in Nabd. Search a CUSTOMER_NO at the top right to open its record.</p>
+  <p>Learned from what happened to clients who started financing 1–4 years before the report date of {{ nl.report|dt }}, then applied to every client who started in the last 12 months. Records keep the sheet's own fields, as everywhere in Nabd. Search a CUSTOMER_NO at the top right to open its record.</p>
   {% endif %}
 </section>
 
@@ -72,7 +72,7 @@
   {% set c = nl.chart %}
   <section class="card chart-card">
     <h2>{{ nl.report[-4:] }} starts are forecast at {{ '%.1f'|format(nl.rate * 100) }}% 30+ days late</h2>
-    <p class="small muted">Share of financed clients 30+ days past due on {{ nl.report }}, by year their financing started. Older years have had longer to fall behind, and closed facilities have left the sheet. *Forecast for clients started in the last 12 months.</p>
+    <p class="small muted">Share of financed clients 30+ days past due on {{ nl.report|dt }}, by year their financing started. Older years have had longer to fall behind, and closed facilities have left the sheet. *Forecast for clients started in the last 12 months.</p>
     <div class="legend"><span class="key k-mark"></span>Actual on the report date <span class="key k-ref"></span>Forecast</div>
     <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="30+ days late by start year, with the forecast for new clients">
       {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
@@ -147,7 +147,7 @@
     <thead><tr><th>CUSTOMER_NO</th><th>GL_DESC</th><th>BRANCH_NAME</th><th>START_DATE</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Chance 30+ late</th><th>Risk</th></tr></thead>
     <tbody>{% for r in nl.listed %}
       <tr><td><a href="{{ url_for('retail_record', customer_no=r.CUSTOMER_NO) }}">{{ r.CUSTOMER_NO }}</a></td><td>{{ r.GL_DESC }}</td><td>{{ r.BRANCH_NAME }}</td>
-        <td class="nowrap">{{ sheet_date(r.start) }}</td><td class="num">{{ r.AMOUNT_DISBURSED_LCY or '–' }}</td><td class="num">{{ r.NUMBER_OF_DUEDAY or '0' }}</td>
+        <td class="nowrap">{{ sheet_date(r.start)|dt }}</td><td class="num">{{ r.AMOUNT_DISBURSED_LCY or '–' }}</td><td class="num">{{ r.NUMBER_OF_DUEDAY or '0' }}</td>
         <td class="num">{{ '%.1f'|format(r.probability * 100) }}%</td><td><span class="pill t-{{ r.band|lower }}">{{ r.band }}</span></td></tr>
     {% else %}<tr><td colspan="8" class="muted">No new clients in this band.</td></tr>{% endfor %}</tbody>
   </table></div>

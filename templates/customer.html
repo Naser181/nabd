@@ -35,7 +35,7 @@
       </div>
     </div>
     {% if not next_due and sc.next_amount %}<p><span class="due-urgent">Unpaid on REPORT_DATE:</span> <b>{{ '{:,.3f}'.format(sc.next_amount) }} JOD</b> overdue (OVERDUE_PRINCIPAL_LCY + OVERDUE_INT_COMM_LCY) at 0 days past due.</p>{% endif %}
-    {% if next_due %}<p>Next payment: <b>{{ '{:,.0f}'.format(sc.next_amount or 0) }} JOD</b> on {{ next_due }} (<span class="{{ 'due-urgent' if (next_due - today).days <= urgent_days }}">{{ due_in((next_due - today).days) }}</span>).</p>{% endif %}
+    {% if next_due %}<p>Next payment: <b>{{ '{:,.0f}'.format(sc.next_amount or 0) }} JOD</b> on {{ next_due|dt }} (<span class="{{ 'due-urgent' if (next_due - today).days <= urgent_days }}">{{ due_in((next_due - today).days) }}</span>).</p>{% endif %}
     {% if sc.override_tier %}<p class="note">Overridden to <b>{{ sc.override_tier }}</b> by {{ sc.override_name }}: {{ sc.override_reason }}</p>{% endif %}
     {% if ai_reasons %}
     <h3>Why the AI rates them so</h3>
@@ -59,7 +59,7 @@
     {% if findings %}<ul class="findings">{% for level, text in findings %}<li><b>{{ level }}:</b> {{ text }}</li>{% endfor %}</ul>
     {% else %}<p class="small muted">Model, rule scorecard and evidence all point the same way.</p>{% endif %}
     <h3>Jev (typesafe.ai)</h3>
-    {% if jev %}<p class="small">Last check {{ jev.at.replace('T', ' ') }}:
+    {% if jev %}<p class="small">Last check {{ jev.at|dt }}:
       {% if jev.error %}<span class="due-urgent">{{ jev.error }}</span>{% else %}<b>{{ jev.verdict|replace('_', ' ') }}</b>
       ({{ '%.0f'|format((jev.confidence or 0) * 100) }}% confidence){% endif %}</p>{% endif %}
     {% if in_sheet %}<p class="small muted">Off for real clients: their data stays in the bank.</p>
@@ -153,7 +153,7 @@
   <table class="small"><thead><tr><th>{{ t('Task') }}</th><th>{{ t('Due date') }}</th><th>{{ t('From') }}</th></tr></thead><tbody>
   {% for f in open_fu %}{% set title, todo = FU_KINDS[f.kind] %}
     <tr><td><b>{{ t(title) }}</b> <span class="muted">{{ t(todo) }}</span></td>
-      <td class="nowrap"><span class="{{ 'due-urgent' if f.due_date < today.isoformat() }}">{{ f.due_date }}</span></td>
+      <td class="nowrap"><span class="{{ 'due-urgent' if f.due_date < today.isoformat() }}">{{ f.due_date|dt }}</span></td>
       <td>{{ f.src_outcome or '–' }} · {{ f.by_name or '–' }}</td></tr>{% endfor %}
   </tbody></table>
   <p class="small"><a href="{{ url_for('followups_page') }}">{{ t('Open the Follow-up tab →') }}</a></p>
@@ -166,7 +166,7 @@
   <table><thead><tr><th>ACCOUNT</th><th>SUB_TYPE</th><th>GL_DESC</th><th>CCY</th><th class="num">JOD</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">DEBIT_INTEREST_RATE</th><th>START_DATE</th><th>MATURITY_DATE</th><th>ACC_STATUS</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Installment</th><th class="num">Limit</th><th>Due day</th></tr></thead><tbody>
   {% for p in products %}<tr><td class="nowrap">{{ p.ACCOUNT }}</td><td>{{ p.SUB_TYPE }}</td><td>{{ p.GL_DESC }}</td><td>{{ p.CCY }}</td>
     <td class="num">{{ '{:,.3f}'.format(p.JOD) }}</td><td class="num">{{ '{:,.0f}'.format(p.AMOUNT_DISBURSED_LCY) if p.AMOUNT_DISBURSED_LCY else '–' }}</td>
-    <td class="num">{{ p.DEBIT_INTEREST_RATE }}</td><td class="nowrap">{{ p.START_DATE or '–' }}</td><td class="nowrap">{{ p.MATURITY_DATE or '–' }}</td><td>{{ p.ACC_STATUS }}</td>
+    <td class="num">{{ p.DEBIT_INTEREST_RATE }}</td><td class="nowrap">{{ p.START_DATE|dt or '–' }}</td><td class="nowrap">{{ p.MATURITY_DATE|dt or '–' }}</td><td>{{ p.ACC_STATUS }}</td>
     <td class="num">{{ p.NUMBER_OF_DUEDAY }}</td>
     <td class="num">{{ '{:,.0f}'.format(p.instalment) if p.instalment else '–' }}</td><td class="num">{{ '{:,.0f}'.format(p.credit_limit) if p.credit_limit else '–' }}</td>
     <td>{{ p.due_day or '–' }}</td></tr>{% endfor %}
@@ -230,7 +230,7 @@
   <h2>Contact history</h2>
   <div class="scroll">
   <table><thead><tr><th>When</th><th>By</th><th>Outcome</th><th>Action</th><th>Disputed change</th><th>Notes</th></tr></thead><tbody>
-  {% for ct in contacts %}<tr><td class="nowrap">{{ ct.at[:16].replace('T', ' ') }}</td><td>{{ ct.name }}</td><td>{{ ct.outcome }}</td><td>{{ ct.action }}</td><td>{{ ct.disputed_reason or '–' }}</td><td>{{ ct.notes }}</td></tr>
+  {% for ct in contacts %}<tr><td class="nowrap">{{ ct.at|dt }}</td><td>{{ ct.name }}</td><td>{{ ct.outcome }}</td><td>{{ ct.action }}</td><td>{{ ct.disputed_reason or '–' }}</td><td>{{ ct.notes }}</td></tr>
   {% else %}<tr><td colspan="6" class="muted">No contacts yet.</td></tr>{% endfor %}
   </tbody></table>
   </div>

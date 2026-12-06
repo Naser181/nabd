@@ -6,6 +6,7 @@ neutral grey for references, thin marks with 4px rounded data-ends, hairline gri
 a hover/focus tooltip on every mark, and a table view for every chart.
 """
 import json
+import math
 from datetime import date, timedelta
 
 import retail
@@ -207,7 +208,7 @@ def build(con, alerts, meta, settings, today=None, scope=("", ())):
     for w in range(5):
         lo, hi = w * 7, w * 7 + 6
         amt = sum(r["next_amount"] for r in act if r["days_left"] is not None and lo <= r["days_left"] <= hi)
-        weeks.append((f"{(today + timedelta(days=lo)).strftime('%d %b')}", amt))
+        weeks.append((f"{(today + timedelta(days=lo)).strftime('%m/%d/%Y')}", amt))
     # 5. Products held by alerted customers.
     ids = [r["CUSTOMER_NO"] for r in act]
     prod = {}
@@ -392,12 +393,31 @@ def _act(title, why, button, target, **args):
     return {"title": title, "why": why, "button": button, "link": target, "args": args}
 
 
-def working_week_end(today):
-    """The 5th working day from today, today included (Jordan: Sunday to Thursday; Friday and Saturday off)."""
+def pie(slices, r=80):
+    """SVG pie geometry: one path per non-empty slice, clockwise from 12 o'clock; slot = colour step (1..n)."""
+    total = sum(n for _, n in slices)
+    out, a = [], -math.pi / 2
+    for i, (label, n) in enumerate(slices, 1):
+        if not n:
+            continue
+        b = a + 2 * math.pi * n / total
+        if n == total:  # one full slice: a circle (an arc cannot start and end on the same point)
+            d = f"M{r},0 A{r},{r} 0 1,1 {r - 0.01},0 Z"
+        else:
+            x1, y1, x2, y2 = r * math.cos(a), r * math.sin(a), r * math.cos(b), r * math.sin(b)
+            d = f"M0,0 L{x1:.2f},{y1:.2f} A{r},{r} 0 {int(b - a > math.pi)},1 {x2:.2f},{y2:.2f} Z"
+        out.append({"label": label, "n": n, "share": n / total, "slot": i, "d": d})
+        a = b
+    return {"r": r, "total": total, "slices": out, "legend": [(i, label, n, n / total if total else 0)
+                                                              for i, (label, n) in enumerate(slices, 1)]} if total else None
+
+
+def working_days_end(today, days=7):
+    """The `days`-th working day from today, today included (Jordan: Sunday to Thursday; Friday and Saturday off)."""
     d, n = today, 0
     while True:
         n += d.weekday() not in (4, 5)
-        if n == 5:
+        if n == days:
             return d
         d += timedelta(days=1)
 
@@ -415,7 +435,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     unpaid = [r for r in rows if r["next_due"] is None and r["next_amount"]]  # Retail DATA: OVD1, due and unpaid at 0 days
     unpaid_amt = sum(r["next_amount"] for r in unpaid)
     urgent = [r for r in alerts if r["urgent"] and r["status"] not in ("Plan agreed", "Monitoring", "Resolved")]
-    week_end = working_week_end(date.today())  # alerts unpaid today or with an installment due by then
+    week_end = working_days_end(date.today())  # alerts unpaid today or with an installment due by then
     call_week = [r for r in alerts if (r["next_due"] is None and r["next_amount"]) or (r["next_due"] and r["next_due"] <= week_end)]
     high = [r for r in rows if r["tier"] == "High"]
     watched = len(rows)
@@ -466,8 +486,9 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
 
     def share(n):
         return n / len(alerts) if alerts else 0
-    funnel = [("Alerts (High + Medium)", len(alerts)), ("Contacted", len(contacted)),
-              ("Promised to pay or agreed a plan", len(committed)), ("Kept the promise or plan", len(kept))]
+    # Outcome pie: every alert in exactly one group, from not contacted to a kept commitment.
+    outcome = [("Not contacted yet", len(alerts) - len(contacted)), ("Contacted, no commitment yet", len(contacted) - len(committed)),
+               ("Promised or plan agreed, not kept yet", len(committed) - len(kept)), ("Kept the promise or plan", len(kept))]
 
     # Changes vs the previous sheet (None until there is one).
     exp_prev = alerts_prev = kept_now = kept_prev = None
@@ -547,26 +568,16 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
         "branch_j": _bars(top_bj, lambda b: b["exposure"], _compact, btip) if exposure else None,
         "prod_n": _bars(prods, lambda p: p["alerts"], _num, ptip, 170) if prods and alerts else None,
         "prod_j": _bars(prods_j, lambda p: p["exposure"], _compact, ptip, 170) if prods and exposure else None,
-        "funnel": hbars(funnel, _num, label_w=250),
+        "pie": pie(outcome),
         "trend_late": line_chart([(x["report"], x["late"] / x["clients"]) for x in sheets], pct) if prev else None,
         "trend_unpaid": line_chart([(x["report"], x["unpaid"] / x["clients"]) for x in sheets], pct) if prev else None,
     }
-    for r, (lab, n) in zip(charts["funnel"]["rows"], funnel):
-        r["value"], r["tip"] = f"{n:,} · {share(n):.0%}", f"{lab}: {n:,} clients, {share(n):.1%} of alerts"
-    base_mix = mix_both if prev else mix_now
-    tot_now, tot_prev = sum(base_mix.values()), sum(mix_prev.values())
-    mix = [(m, mix_prev.get(m, 0) / tot_prev if prev and tot_prev else None, base_mix.get(m, 0) / tot_now if tot_now else 0)
-           for m in MIX]
-    charts["mix"] = dumbbell(mix, label_w=130) if tot_now else None
-    for r, (m, _p, _n) in zip(charts["mix"]["rows"] if charts["mix"] else [], mix):
-        r["key"], r["n"] = m, base_mix.get(m, 0)
     tables = {
         "trend": [(x["report"], f"{x['clients']:,}", pct(x["late"] / x["clients"]), pct(x["unpaid"] / x["clients"])) for x in sheets],
         "branches": [(b["name"] or NO_BRANCH, b["name"], f"{b['high']:,}", f"{b['medium']:,}", f"{b['exposure']:,.0f}",
                       f"{b['unpaid']:,}", f"{b['watched']:,}") for b in by_high],
         "products": [(p["name"], f"{p['watched']:,}", f"{p['alerts']:,}", pct(p["rate"]), f"{p['exposure']:,.0f}") for p in prods],
-        "funnel": [(lab, f"{n:,}", pct(share(n))) for lab, n in funnel],
-        "mix": [(m, pct(p_) if p_ is not None else "–", pct(n_), f"{base_mix.get(m, 0):,}") for m, p_, n_ in mix],
+        "outcome": [(lab, f"{n:,}", pct(share(n))) for lab, n in outcome],
     }
 
     # Key insights: computed sentences, each with a severity (an icon and a word, never colour alone).
@@ -632,7 +643,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
                      "them and the measured effect.", "Open Insights", link("insights_page")))
 
     if alerts and unpaid:
-        head = _say("", "{a} clients need a call within 1 working week; {u} installments are unpaid today.", a=_num(len(call_week)), u=_num(len(unpaid)))
+        head = _say("", "{a} clients need a call within 7 working days; {u} installments are unpaid today.", a=_num(len(call_week)), u=_num(len(unpaid)))
     elif alerts:
         head = _say("", "{a} clients need a call before their next payment; {u} fall due within {d} days.",
                     a=_num(len(alerts)), u=_num(len(urgent)), d=f"{s['urgent_days']:.0f}")
@@ -641,6 +652,6 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     return {"head": head, "report": latest["report"] if latest else None, "prev_report": prev["report"] if prev else None,
             "sheets": len(sheets), "kpis": kpis, "notes": notes[:5], "actions": acts[:3], "charts": charts, "tables": tables,
             "watched": watched, "alerts": len(alerts), "unpaid": len(unpaid), "unpaid_amount": unpaid_amt,
-            "exposure": exposure, "late": late, "moved": moved, "funnel": funnel,
+            "exposure": exposure, "late": late, "moved": moved, "outcome": outcome,
             "call_week": len(call_week), "week_end": week_end, "high": len(high),
             "high_exposure": sum(r["balance"] or 0 for r in high), "par": rate_all}

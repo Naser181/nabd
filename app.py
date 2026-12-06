@@ -132,6 +132,25 @@ def shown(v):
 app.jinja_env.finalize = shown
 
 
+def show_date(v):
+    """Every date on screen in one format, the Retail DATA sheet's order: MM/DD/YYYY, plus HH:MM when it has a time.
+    Takes a date, a datetime, an ISO string (stored timestamps) or a sheet date (m/d/yyyy or an Excel serial)."""
+    if not v:
+        return v
+    if isinstance(v, str):
+        s = v.strip()
+        try:
+            v = datetime.fromisoformat(s) if len(s) > 10 else date.fromisoformat(s)
+        except ValueError:
+            v = retail.parse_date(s)
+            if not v:
+                return s
+    return v.strftime("%m/%d/%Y %H:%M" if isinstance(v, datetime) else "%m/%d/%Y")
+
+
+app.jinja_env.filters["dt"] = show_date
+
+
 @app.teardown_appcontext
 def _close(_exc):
     con = g.pop("db", None)
@@ -173,6 +192,12 @@ def init_db(con):
     retail.ensure_tables(con)  # the bank's Retail DATA sheet; never dropped by `seed`
     con.executemany("INSERT OR IGNORE INTO settings (key, value, label, grp) VALUES (?, ?, ?, ?)",
                     [(k, v, label, grp) for k, (v, label, grp) in scoring.DEFAULTS.items()])
+    # Settings the code no longer uses go; labels follow the code. The old ROI default of 20% of early-late cases
+    # rolling into default (unreasonably high) moves to 5% unless someone had already changed it.
+    con.execute(f"DELETE FROM settings WHERE key NOT IN ({','.join('?' * len(scoring.DEFAULTS))})", list(scoring.DEFAULTS))
+    con.executemany("UPDATE settings SET label = ?, grp = ? WHERE key = ?",
+                    [(label, grp, k) for k, (_, label, grp) in scoring.DEFAULTS.items()])
+    con.execute("UPDATE settings SET value = 0.05 WHERE key = 'roi_roll_rate' AND value = 0.2")
     fill_demo_phones(con)
     con.commit()
 
@@ -633,12 +658,10 @@ def dashboard():
 
 
 def _roi_data(con):
+    """Whole portfolio; the control group's measured effect replaces the uplift assumption once it is reliable."""
     s = load_settings(con)
-    base = roi.compute(con, s)
-    sens = [(label, roi.compute(con, s, k)["roi"]) for label, k in
-            (("Cautious: cure rates halved", 0.5), ("Base assumptions", 1.0), ("Optimistic: cure rates +25%", 1.25))]
-    sens.append(("Operational savings only", base["roi_ops"]))
-    return {"r": base, "chart": roi.waterfall(base), "sens": roi.sensitivity(sens), "sens_rows": sens,
+    sheets = con.execute('SELECT COUNT(DISTINCT "REPORT_DATE") FROM retail_accounts').fetchone()[0]
+    return {"r": roi.compute(con, s, roi.measured_uplift(insights.control_effect(con, s, sheets))),
             "confirmed": bool(s.get("roi_confirmed"))}
 
 

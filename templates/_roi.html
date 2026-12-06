@@ -1,72 +1,34 @@
-{# ROI section: Insights (collapsed, as an estimate) and the Dashboard once Finance has confirmed the assumptions. Charts follow the dataviz rules; colours validated. #}
-{% if roi %}{% set r = roi.r %}{% set c = roi.chart %}
+{# ROI section: Insights (collapsed, as an estimate) and the Dashboard once Finance has confirmed the assumptions. #}
+{% if roi %}{% set r = roi.r %}
 <section class="roi" id="roi" aria-labelledby="roi-title">
   <div class="head">
     <h2 id="roi-title" class="section-title">Return on investment <span class="muted small">{{ 'per month, assumptions confirmed by Finance' if roi.confirmed else 'estimate, per month' }}</span></h2>
-    <p class="small">ROI = (benefits − costs) ÷ costs. Benefits are the missed payments Nabd and Awn are expected to prevent, valued at the collections cost and the credit loss each avoids. Costs are calls, SMS, staff call-backs, the platform and its build. Built on {{ 'assumptions Finance has confirmed' if roi.confirmed else 'placeholder assumptions not yet confirmed by Finance' }}{% if user.role == 'risk' %} (edit them in <a href="{{ url_for('settings') }}">Settings → ROI assumptions</a>){% endif %}; the pilot's control group turns it into a measured figure.</p>
+    <p class="small">Counts only the <b>extra</b> clients a contact keeps on time: clients who would have paid anyway are not a benefit. {% if r.measured %}The effect is <b>measured</b> by the control group.{% else %}The effect is an assumption until the control group measures it{% if user.role == 'risk' %} (<a href="{{ url_for('settings') }}">Settings → ROI assumptions</a>){% endif %}.{% endif %}</p>
   </div>
 
   <div class="tiles">
-    <div class="tile t-watch" tabindex="0" data-tip="(Monthly benefit − monthly cost) ÷ monthly cost, at base assumptions."><b>{{ '{:,.0f}'.format(r.roi * 100) }}%</b><span>ROI (base assumptions)</span></div>
-    <div class="tile" tabindex="0" data-tip="Benefits minus all monthly costs, including the build cost spread over its life."><b>{{ '{:,.0f}'.format(r.net) }}</b><span>JOD net benefit a month</span></div>
-    <div class="tile" tabindex="0" data-tip="Build cost ÷ monthly net benefit before the build cost: how long until the build pays for itself."><b>{{ '%.1f'|format(r.payback_months) if r.payback_months else '–' }}</b><span>months to pay back the build</span></div>
-    <div class="tile" tabindex="0" data-tip="All monthly costs ÷ missed payments expected to be prevented."><b>{{ '{:,.0f}'.format(r.cost_per_avoided) if r.cost_per_avoided else '–' }}</b><span>JOD per missed payment prevented ({{ '%.1f'|format(r.avoided) }} a month)</span></div>
+    <div class="tile t-watch" tabindex="0" data-tip="(Benefit − cost) ÷ cost. Cautious: half the effect and no credit-loss benefit. Base: the effect as set{{ ' and measured' if r.measured }}, with credit losses avoided.">
+      <b>{{ '{:,.0f}'.format(r.roi_cautious * 100) }}% to {{ '{:,.0f}'.format(r.roi * 100) }}%</b><span>ROI, cautious to base</span></div>
+    <div class="tile" tabindex="0" data-tip="Base benefit minus every monthly cost, the build included."><b>{{ '{:,.0f}'.format(r.net) }}</b><span>JOD net benefit a month (base)</span></div>
+    <div class="tile" tabindex="0" data-tip="Clients expected to go late among today's {{ '{:,}'.format(r.alerts) }} alerts ({{ '{:,.0f}'.format(r.late) }}) × the effect of contacting ({{ '%.0f'|format(r.uplift * 100) }}%)."><b>{{ '{:,.0f}'.format(r.kept) }}</b><span>clients kept on time a month</span></div>
+    <div class="tile" tabindex="0" data-tip="The effect contacting must have for the benefit to cover every cost. Below it, Nabd costs more than it saves."><b>{{ '%.1f'|format(r.break_even * 100) if r.break_even is not none else '–' }}%</b><span>break-even effect (assumed {{ '%.0f'|format(r.uplift * 100) }}%)</span></div>
   </div>
 
-  <div class="grid charts">
-    <section class="card chart-card">
-      <h2>{{ '{:,.0f}'.format(r.total_benefit) }} JOD of benefit a month against {{ '{:,.0f}'.format(r.total_cost) }} JOD of cost</h2>
-      <p class="small muted">From benefits, through each cost, to the monthly net. {{ '%.0f'|format(r.loss_share * 100) }}% of the benefit is credit losses avoided.</p>
-      <div class="legend"><span class="key k-gain"></span>Benefit <span class="key k-cost"></span>Cost <span class="key k-total"></span>Total</div>
-      <div class="chart-wrap">
-      <svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="ROI waterfall: benefit {{ '{:,.0f}'.format(r.total_benefit) }} JOD, cost {{ '{:,.0f}'.format(r.total_cost) }} JOD, net {{ '{:,.0f}'.format(r.net) }} JOD a month">
-        {% for y, lab in c.ticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
-        <line class="axis" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.zero }}" y2="{{ c.zero }}"/>
-        {% for b in c.bars %}
-        <g class="hit" tabindex="0" data-tip="{{ b.label }}: {{ b.text }} JOD a month">
-          <rect class="hit-area" x="{{ b.hit_x }}" y="0" width="{{ b.hit_w }}" height="{{ c.base }}"/>
-          {% if b.conn_y is defined %}<line class="connector" x1="{{ b.x + b.w }}" x2="{{ b.conn_x2 }}" y1="{{ b.conn_y }}" y2="{{ b.conn_y }}"/>{% endif %}
-          <rect class="wf-bar" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.bh }}" rx="3" fill="{{ b.color }}"/>
-          <text class="val" x="{{ b.cx }}" y="{{ b.label_y }}" text-anchor="middle">{{ b.text }}</text>
-          {% for line in b.lines %}<text class="tick" x="{{ b.cx }}" y="{{ c.base + 18 + loop.index0 * 17 }}" text-anchor="middle">{{ line }}</text>{% endfor %}
-        </g>{% endfor %}
-      </svg></div>
-      <details class="table-view"><summary>Show as table</summary>
-        <table><thead><tr><th>Item</th><th class="num">JOD a month</th></tr></thead><tbody>
-          {% for b in c.bars %}<tr><td>{{ b.label }}</td><td class="num">{{ b.text }}</td></tr>{% endfor %}
-        </tbody></table></details>
-    </section>
-
-    <section class="card chart-card">
-      {% set s = roi.sens %}
-      <h2>{% if roi.sens_rows[0][1] > 0 %}Positive in every cure scenario{% else %}Sensitive to the cure rates{% endif %}; {{ 'the case rests on credit losses avoided' if r.roi_ops < 0 else 'operational savings alone also pay' }}</h2>
-      <p class="small muted">ROI if cure rates turn out lower or higher than assumed, and with operational savings only (no credit-loss benefit).</p>
-      <div class="chart-wrap">
-      <svg class="chart" viewBox="0 0 {{ s.w }} {{ s.h }}" role="img" aria-label="ROI sensitivity by scenario">
-        <line class="axis" x1="{{ s.zero }}" x2="{{ s.zero }}" y1="0" y2="{{ s.h }}"/>
-        {% for row in s.rows %}
-        <g class="hit" tabindex="0" data-tip="{{ row.label }}: ROI {{ row.value }}">
-          <rect class="hit-area" x="0" y="{{ row.hit_y }}" width="{{ s.w }}" height="{{ row.hit_h }}"/>
-          <text class="cat" x="{{ s.x0 - 10 }}" y="{{ row.ty }}" text-anchor="end" dominant-baseline="middle">{{ row.label }}</text>
-          <path class="wf-bar" d="{{ row.path }}" fill="{{ row.color }}"/>
-          <text class="val" x="{{ row.tx }}" y="{{ row.ty }}" text-anchor="{{ row.anchor }}" dominant-baseline="middle">{{ row.value }}</text>
-        </g>{% endfor %}
-      </svg></div>
-      <details class="table-view"><summary>Show as table</summary>
-        <table><thead><tr><th>Scenario</th><th class="num">ROI</th></tr></thead><tbody>
-          {% for label, v in roi.sens_rows %}<tr><td>{{ label }}</td><td class="num">{{ '{:+.0%}'.format(v) }}</td></tr>{% endfor %}
-        </tbody></table></details>
-    </section>
-  </div>
+  <section class="card">
+    <h3>Benefit and cost a month, JOD</h3>
+    <table class="small"><thead><tr><th>Item</th><th class="num">JOD a month</th></tr></thead><tbody>
+      {% for k, v in r.benefits.items() %}<tr><td>{{ k }}</td><td class="num">+{{ '{:,.0f}'.format(v) }}</td></tr>{% endfor %}
+      {% for k, v in r.costs.items() %}<tr><td>{{ k }}</td><td class="num">−{{ '{:,.0f}'.format(v) }}</td></tr>{% endfor %}
+    </tbody><tfoot><tr><th scope="row">Net (base)</th><td class="num"><b>{{ '{:,.0f}'.format(r.net) }}</b></td></tr></tfoot></table>
+  </section>
 
   <details class="card roi-method"><summary>How this is calculated</summary>
     <ol>
-      <li><b>Who Nabd acts on:</b> today's {{ r.alerts }} High and Medium alerts, one action cycle a month ({{ '%.0f'|format(r.calls) }} AI calls, {{ '%.0f'|format(r.sms) }} SMS, {{ '%.0f'|format(r.human) }} staff call-backs expected).</li>
-      <li><b>Outcomes:</b> {% if r.observed_mix %}the mix seen in the Action Log{% else %}default rates until the Action Log has 5+ calls{% endif %}: {% for k, v in r.mix.items() %}{{ k|replace('_', ' ') }} {{ '%.0f'|format(v * 100) }}%{{ ', ' if not loop.last }}{% endfor %}.</li>
-      <li><b>Missed payments prevented</b> = each customer's model probability × the cure rate of their outcome = {{ '%.1f'|format(r.avoided) }} a month.</li>
-      <li><b>Benefit</b> = prevented misses × (collections case cost + roll rate to default × loss given default × the customer's exposure).</li>
-      <li><b>Costs</b> = calls, SMS and call-backs at unit cost, plus the platform's running cost and the build cost spread over its life.</li>
-      <li><b>What makes it a measured ROI:</b> the pilot's control group gives the real cure rates; Finance confirms the unit costs, roll rate and loss given default.</li>
+      <li><b>Clients kept on time</b> = the model's chance of going late, added up over today's {{ '{:,}'.format(r.alerts) }} High and Medium alerts ({{ '{:,.0f}'.format(r.late) }} expected late), × the effect of contacting them ({{ '%.0f'|format(r.uplift * 100) }}%{{ ', measured' if r.measured else ', assumed' }}).</li>
+      <li><b>Benefit</b> = each client kept on time × (one collections case avoided + chance of default × loss given default × their balance).</li>
+      <li><b>Cost</b> = an Awn AI call for each of the {{ '{:,}'.format(r.high) }} High alerts, a staff call for each Medium alert, the platform, and the build spread over its life.</li>
+      <li><b>Cautious case</b>: half the effect, operational savings only. <b>Break-even</b>: the effect needed for benefit to equal cost.</li>
+      <li><b>Making it measured</b>: switch the control group on; after two monthly sheets its difference in late rates replaces the assumed effect. Finance confirms the costs, chance of default and loss given default.</li>
     </ol>
   </details>
 </section>
