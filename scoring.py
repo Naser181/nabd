@@ -34,7 +34,7 @@ SIGNALS = {
     "STM3": ("Cash withdrawals rising", "More cash withdrawals than usual"),
     "STM4": ("Fixed costs squeezing the budget", "Fixed costs taking more of income"),
     # Read straight from the Retail DATA sheet (retail.snapshot_signals)
-    "OVD1": ("Instalment unpaid on the report date", "An amount fell due and is unpaid (OVERDUE amounts > 0, 0 days past due)"),
+    "OVD1": ("Installment unpaid on the report date", "An amount fell due and is unpaid (OVERDUE amounts > 0, 0 days past due)"),
     "MAT1": ("Still owing after maturity", "Balance still owed after MATURITY_DATE"),
     "WCH1": ("On the bank's watch list", "CIF_STATUS is WACH (watch list)"),
 }
@@ -64,15 +64,15 @@ SCENARIOS = {
         "steps": ["Call before the next due date", "Ask whether the lower income is temporary or lasting",
                   "Temporary: agree a plan for the next payment", "Lasting: refer to the team lead for rescheduling options"],
         "offer": ["Rescheduling, with team lead approval [per bank policy]"],
-        "escalate": "The reduction is lasting and the instalment no longer fits the income",
+        "escalate": "The reduction is lasting and the installment no longer fits the income",
     },
     "card": {
         "title": "Card under pressure",
         "signals": ["CRD1", "CRD2", "CRD3", "CCP1", "CCP2"],
         "meaning": "The card is close to its limit, paid at the minimum, paid late or from overdraft, or used for cash.",
         "steps": ["Call or send an SMS before the card due date", "Explain the cost of paying only the minimum, without judgement",
-                  "Offer to turn the balance into fixed instalments", "Agree an amount for the next payment"],
-        "offer": ["Card balance instalment plan [per bank policy]"],
+                  "Offer to turn the balance into fixed installments", "Agree an amount for the next payment"],
+        "offer": ["Card balance installment plan [per bank policy]"],
         "escalate": "Card use keeps rising after a plan is agreed",
     },
     "cashflow": {
@@ -91,7 +91,7 @@ SCENARIOS = {
         "steps": ["Call promptly; a returned cheque can have serious consequences for the customer",
                   "Check what happened: a technical error, or not enough funds",
                   "Not enough funds: agree how the next payment will be covered", "Refer to the team lead if more than one item has been returned"],
-        "offer": ["Payment plan for the next instalment [per bank policy]"],
+        "offer": ["Payment plan for the next installment [per bank policy]"],
         "escalate": "More than one returned cheque or failed payment",
     },
     "debt": {
@@ -104,21 +104,21 @@ SCENARIOS = {
         "escalate": "Total repayments no longer fit the customer's income",
     },
     "unpaid": {
-        "title": "Instalment unpaid today",
+        "title": "Installment unpaid today",
         "signals": ["OVD1"],
-        "meaning": "An instalment fell due and has not been paid, but no day has passed yet: the last moment before the client becomes late.",
+        "meaning": "An installment fell due and has not been paid, but no day has passed yet: the last moment before the client becomes late.",
         "steps": ["Call today, before it becomes 1 day late; open with a friendly check-in",
                   "Check whether it is an oversight, a timing gap before salary, or a real difficulty",
                   "Oversight or timing: agree when it will be paid and send a reminder that day",
                   "Real difficulty: talk through options on the approved list and refer to the team lead"],
         "offer": ["Due-date move to match salary day [per bank policy]", "Payment reminder"],
-        "escalate": "The client cannot pay this instalment or the next one",
+        "escalate": "The client cannot pay this installment or the next one",
     },
     "schedule": {
         "title": "Repayment behind schedule",
         "signals": ["MAT1", "WCH1"],
         "meaning": "A balance is still owed after the maturity date, or the client is on the bank's watch list.",
-        "steps": ["Call before the next instalment; ask how repayments are going",
+        "steps": ["Call before the next installment; ask how repayments are going",
                   "Check in the core system whether a rescheduling or deferral explains the gap",
                   "If repayments have become hard, talk through options on the approved list",
                   "Past maturity: agree how the remaining balance will be settled, with the team lead"],
@@ -163,7 +163,7 @@ DEFAULTS = {
     "tier_medium": (0.15, "Medium tier: probability at or above", "Tiers"),
     "tier_watch": (0.07, "Watch tier: probability at or above", "Tiers"),
     "hard_alert_salary": (1, "Missing salary forces High tier (1 = on, 0 = off)", "Tiers"),
-    "hard_alert_overdue": (1, "OVD1 (instalment unpaid on the report date) forces High tier (1 = on, 0 = off)", "Tiers"),
+    "hard_alert_overdue": (1, "OVD1 (installment unpaid on the report date) forces High tier (1 = on, 0 = off)", "Tiers"),
     "urgent_days": (10, "Alert must be worked when the due date is within N days", "Tiers"),
     "salary_late_days": (3, "INC5: salary credited N+ days after the usual day", "Signal thresholds"),
     "salary_drop_pct": (80, "INC2: salary below % of 3-month average", "Signal thresholds"),
@@ -190,9 +190,9 @@ DEFAULTS = {
     "roi_build_cost": (30000, "One-off build cost (JOD)", "ROI assumptions"),
     "roi_build_months": (36, "Months over which the build cost is spread", "ROI assumptions"),
     "roi_confirmed": (0, "Finance has confirmed the ROI assumptions (1 = yes: show the ROI on the Dashboard)", "ROI assumptions"),
-    "awn_days_before": (1, "Awn acts N days before the instalment date", "Awn (AI agent)"),
+    "awn_days_before": (1, "Awn acts N days before the installment date", "Awn (AI agent)"),
     "awn_call_tiers": (1, "Awn calls: 1 = High risk only, 2 = High and Medium", "Awn (AI agent)"),
-    "awn_sms_no_funds": (1, "Kind SMS reminder when the balance can't cover the instalment (1 = on, 0 = off)", "Awn (AI agent)"),
+    "awn_sms_no_funds": (1, "Kind SMS reminder when the balance can't cover the installment (1 = on, 0 = off)", "Awn (AI agent)"),
     "control_on": (0, "Control group: hold back a stable random share of alerted clients from any contact (1 = on, 0 = off)", "Control group"),
     "control_share": (0.05, "Control group share of alerted clients (0 to 0.5)", "Control group"),
     "promise_days": (7, "Promise to pay with no date given: check the payment after N days", "Follow-up"),
@@ -234,7 +234,7 @@ def signals(hist, products, s, salary_transfer=True):
         return []
     cur, prev3, last2, last3 = hist[-1], hist[-4:-1], hist[-2:], hist[-3:]
     has_card = any(p["SUB_TYPE"] == "Cards" for p in products)
-    instalments = sum(p["instalment"] or 0 for p in products if p["SUB_TYPE"] in LOAN_TYPES)
+    installments = sum(p["instalment"] or 0 for p in products if p["SUB_TYPE"] in LOAN_TYPES)
     out = []
 
     sal_avg = _avg([m["salary"] for m in prev3])
@@ -249,7 +249,7 @@ def signals(hist, products, s, salary_transfer=True):
     in_avg = _avg([m["inflows"] for m in prev3])
     if in_avg > 0 and cur["inflows"] < (1 - s["inflow_drop_pct"] / 100) * in_avg:
         out.append("INC4")
-    if instalments > 0 and cur["min_balance"] < instalments:
+    if installments > 0 and cur["min_balance"] < installments:
         out.append("BAL1")
     lead = [m["pay_lead_days"] for m in hist[-4:]]
     if all(x is not None for x in lead) and lead[0] > lead[1] > lead[2] > lead[3]:
@@ -303,7 +303,7 @@ def features(hist, products, salary_transfer=True):
     """
     cur, prev3, last2, last3 = hist[-1], hist[-4:-1], hist[-2:], hist[-3:]
     has_card = any(p["SUB_TYPE"] == "Cards" for p in products)
-    instalments = sum(p["instalment"] or 0 for p in products if p["SUB_TYPE"] in LOAN_TYPES)
+    installments = sum(p["instalment"] or 0 for p in products if p["SUB_TYPE"] in LOAN_TYPES)
     sal_avg, in_avg = _avg([m["salary"] for m in prev3]), _avg([m["inflows"] for m in prev3])
     days = sorted(m["salary_day"] for m in prev3 if m["salary_day"])
     lead = [m["pay_lead_days"] for m in hist[-4:]]
@@ -314,7 +314,7 @@ def features(hist, products, salary_transfer=True):
         "salary_missing": float(bool(salary_transfer and sal_avg and not cur["salary"])),
         "salary_delay_days": float(cur["salary_day"] - days[len(days) // 2]) if cur["salary_day"] and days else 0.0,
         "inflow_ratio": cur["inflows"] / in_avg if in_avg else 1.0,
-        "balance_cover": min(5.0, cur["min_balance"] / instalments) if instalments else 5.0,
+        "balance_cover": min(5.0, cur["min_balance"] / installments) if installments else 5.0,
         "lead_days": float(lead[-1]) if lead[-1] is not None else 15.0,
         "lead_trend": float(lead[-1] - lead[0]) if None not in lead else 0.0,
         "partial_3m": float(sum(m["partial_payments"] for m in last3)),
@@ -335,7 +335,7 @@ def features(hist, products, salary_transfer=True):
         "cash_ratio": cur["cash_withdrawals"] / cash_avg if cash_avg else 1.0,
         "fixed_cost_ratio": cur["fixed_costs"] / cur["inflows"] if cur["inflows"] else 1.0,
         "has_card": float(has_card),
-        "has_loan": float(instalments > 0),
+        "has_loan": float(installments > 0),
         "salary_transfer": float(bool(salary_transfer)),
     }
     return [float(f[k]) for k in FEATURES]
@@ -396,7 +396,7 @@ def decide(codes, s, p_model=None):
     p_rule = 1 / (1 + math.exp(-logit))
     p = p_model if p_model is not None else p_rule
     tier = tier_for(p, s)
-    # Hard alerts: a missing salary, or an instalment due and unpaid, is never below High.
+    # Hard alerts: a missing salary, or an installment due and unpaid, is never below High.
     if ("INC1" in codes and s.get("hard_alert_salary", 1)) or ("OVD1" in codes and s.get("hard_alert_overdue", 1)):
         tier = "High"
     ranked = sorted(codes, key=lambda c: s.get("w_" + c, 0), reverse=True)
@@ -430,7 +430,7 @@ def summary(row):
     elif not unpaid:
         head += ": no single signal; the model sees a risky overall pattern"
     if unpaid:
-        head += f"; instalment of {row['next_amount']:,.0f} JOD unpaid on the report date"
+        head += f"; installment of {row['next_amount']:,.0f} JOD unpaid on the report date"
     return head + "."
 
 

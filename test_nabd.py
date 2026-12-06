@@ -120,7 +120,7 @@ line = scoring.summary(ROW)
 print("summary example:", line)
 assert line.startswith("High risk, 34% chance") and "Commercial sector (Yes)" in line, line      # override tier, model's p
 assert "Third input" not in line and "CIF_STATUS is WACH" in line and line.count("unpaid") == 1, line   # top 2 AI, OVD1 once
-assert "instalment of 420 JOD unpaid on the report date" in line and "60 days" not in line and "next" not in line, line
+assert "installment of 420 JOD unpaid on the report date" in line and "60 days" not in line and "next" not in line, line
 assert not re.search(r"default|missed|legal|court|penalt", line, re.I), line
 syn = scoring.summary(dict(ROW, override_tier=None, model="Gradient boosting", ai_reasons=None, codes='["INC1"]',
                            next_due="2026-12-01", next_amount=200))
@@ -304,7 +304,7 @@ assert "Bank al Etihad's virtual assistant" in calls["body"]["opening"] and r["o
 awn.clear_config()
 assert awn.mode() == "simulation"
 
-# Action Log: a run logs actions + contacts, never acts twice for the same instalment, respects roles.
+# Action Log: a run logs actions + contacts, never acts twice for the same installment, respects roles.
 before = con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0]
 assert risk.post("/actions/run", data={"csrf": tok, "window": "week"}).status_code == 302
 acts = con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] - before
@@ -428,7 +428,7 @@ assert out.exit_code == 0 and "Imported 3,000 rows" in out.output, out.output
 assert con.execute('SELECT COUNT(*) FROM retail_accounts WHERE "CUSTOMER_NO" = ?', ("100000005",)).fetchone()[0] == 1
 assert con.execute("SELECT COUNT(*) FROM retail_scores WHERE is_new = 1").fetchone()[0] > 0
 assert not con.execute('SELECT 1 FROM retail_scores s JOIN retail_accounts a USING ("REPORT_DATE", "ACCOUNT") '
-                       'WHERE a."SUB_TYPE" = \'Overdrawn\'').fetchone()  # no instalments: not scored
+                       'WHERE a."SUB_TYPE" = \'Overdrawn\'').fetchone()  # no installments: not scored
 resp = lead.get("/new-clients?band=Medium")                     # old tab: now Insights -> New lenders
 assert resp.status_code == 302 and resp.headers["Location"].endswith("/insights?band=Medium#new-lenders")
 page = lead.get("/insights").get_data(as_text=True)
@@ -473,7 +473,7 @@ assert "AI prediction" in page and "Why the AI flags them" in page and "ai-reaso
 assert why[0][1][0]["input"] in lead.get(f"/customer/{why[0][0]}").get_data(as_text=True)
 assert lead.get("/alerts?tiers=new").status_code == 200
 
-# 22. Due-date calendar: estimated instalment day, statuses read from the sheet's arrears, day/month/year pages.
+# 22. Due-date calendar: estimated installment day, statuses read from the sheet's arrears, day/month/year pages.
 import duecal  # noqa: E402
 L = dict(CUSTOMER_NO="1", name="x", type="Car Loans", start=_d(2025, 1, 10), end=_d(2027, 1, 10), day=31, amount=100.0,
          dpd=0, overdue=0, tier=None)
@@ -492,7 +492,7 @@ P = dict(START_DATE="1/10/2025", MATURITY_DATE="1/10/2027", SUB_TYPE="Car Loans"
          NUMBER_OF_DUEDAY=0, OVERDUE_PRINCIPAL_LCY=None, OVERDUE_INT_COMM_LCY=None, CUSTOMER_NO="1", CUSTOMER_NAME1="x", tier=None)
 assert duecal.loan(P, R, retail.parse_date)["amount"] == round(2400 / 13, 3) and duecal.loan(P, R, retail.parse_date)["day"] == 10
 assert duecal.loan(dict(P, JOD=0.0), R, retail.parse_date) is None                         # paid off: nothing due
-assert duecal.loan(dict(P, SUB_TYPE="Cards"), R, retail.parse_date) is None                 # no fixed instalment
+assert duecal.loan(dict(P, SUB_TYPE="Cards"), R, retail.parse_date) is None                 # no fixed installment
 for v in ("month", "year", "day"):
     page = lead.get(f"/calendar?view={v}").get_data(as_text=True)
     assert "Due-date calendar" in page and "By type of loan" in page and "moved to collections" in page, v
@@ -504,24 +504,19 @@ assert all(con.execute("SELECT u.username FROM customers c JOIN users u ON u.id 
 assert "Trained on the Retail DATA sheet" in lead.get("/settings?tab=model").get_data(as_text=True)
 # Executive dashboard (leads and credit risk), first sheet: every section, no fake deltas, computed sentences.
 page = lead.get("/").get_data(as_text=True)
-for part in ('class="hero exec-hero"', 'class="kpis"', "Key insights and risks", "Recommended actions", "Trend across monthly sheets",
+assert "Key insights and risks" not in page and "Recommended actions" not in page                 # removed on request
+for part in ('class="hero exec-hero"', 'class="kpis"',
              "Where the risk is: branches", "Product mix", "Outcome funnel", "Risk mix"):
     assert part in page, part
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
 assert len(kpi_blocks) == 6 and all(b.count("First sheet: no comparison yet") == 1 for _, b in kpi_blocks), kpi_blocks[:1]
-assert "First sheet: no trend yet" in page and 'class="chart sm"' not in page                    # empty state, not a fake line
+assert "First sheet: no trend yet" not in page and "Trend across monthly sheets" not in page and 'class="chart sm"' not in page                    # empty state, not a fake line
 assert not re.search(r'class="delta d-(good|bad|flat)"', page)
 assert "How Nabd works" not in page and "fl-node" not in page and "Work these first" not in page   # redundant parts removed
 assert page.count("Show as table") >= 4 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
 n_al = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium')").fetchone()[0]
 n_up = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND next_due IS NULL AND next_amount > 0").fetchone()[0]
-assert n_al and n_up and f"{n_al:,} clients need a call before day 1; {n_up:,} instalments are unpaid today" in page
-notes = re.findall(r'<span class="note-text">([^<]+)</span>', page)
-acts = re.findall(r'<div class="act-body"><b>([^<]+)</b>', page)
-assert 3 <= len(notes) <= 5 and len(acts) == 3, (notes, acts)
-assert f"{n_up:,} clients have an instalment unpaid on the report date" in page and f"Call the {n_up:,} unpaid-today clients first" in acts[0]
-assert f"of {n_al:,} alerts" in page and any(a.startswith("Upload next month") for a in acts)       # built from the numbers
-assert re.search(r'class="sev sev-(risk|watch|good|info)"><span class="sev-icon" aria-hidden="true">[^<]+</span>(Risk|Watch|Good|Note)<', page)
+assert n_al and n_up and "clients need a call within 1 working week" in page and f"{n_up:,} installments are unpaid today" in page
 page = col.get("/").get_data(as_text=True)                                                     # collectors: their work, no BI
 assert "exec-hero" not in page and 'class="kpis"' not in page and "Recommended actions" not in page
 assert "Work these first" in page and "Follow-ups due today" in page
@@ -958,7 +953,7 @@ awn.urllib.request.urlopen = real_urlopen
 awn.clear_config()
 assert dialled and set(dialled) == {"+962 79 000 0001"}, dialled                            # only the real number
 assert opened(real_c) == [("promise", day(7))]                                              # unpaid: + promise_days
-# Awn in simulation finds the OVD1 clients (due today, the report date as instalment date); transfers become hand-offs.
+# Awn in simulation finds the OVD1 clients (due today, the report date as installment date); transfers become hand-offs.
 cands = _app.awn_candidates(con, st)
 assert cands and all(r["unpaid"] and r["next_due"] == "2026-01-31" for r in cands)
 real_call = awn.place_call
@@ -970,7 +965,7 @@ assert counts.get("transferred") == len(cands)
 for r in cands:
     assert ("awn_handoff", day(0)) in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
 assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= len(cands)
-assert not _app.awn_candidates(con, st)                                                     # actioned: not twice for this instalment
+assert not _app.awn_candidates(con, st)                                                     # actioned: not twice for this installment
 h1, h2 = cands[0]["CUSTOMER_NO"], cands[-1]["CUSTOMER_NO"]
 a1 = con.execute("SELECT source_id FROM followups WHERE CUSTOMER_NO = ? AND kind = 'awn_handoff'", (h1,)).fetchone()[0]
 lead.post(f"/actions/{a1}/handled", data={"csrf": ltok, "outcome": "Reached - will pay on time", "note": "Called back"})
@@ -1074,5 +1069,29 @@ if _b and _b.get("kind") == "snapshot":
     filled = connect().execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND scenario_probs IS NOT NULL").fetchone()[0]
     assert filled > 0 and filled == connect().execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1").fetchone()[0]
     print("scenario models:", {k: round(v.get("auc", 0), 3) if "auc" in v else v for k, v in _b["meta"]["scenarios"].items()})
+
+# 36. Dashboard headline: calls within 1 working week, high-risk count and exposure, unpaid today, portfolio at risk.
+import insights  # noqa: E402
+from datetime import date as _d  # noqa: E402
+assert insights.working_week_end(_d(2026, 12, 6)) == _d(2026, 12, 10)          # Sunday -> Thursday
+assert insights.working_week_end(_d(2026, 12, 10)) == _d(2026, 12, 16)         # Thursday -> skips Fri/Sat -> Wednesday
+assert insights.working_week_end(_d(2026, 12, 11)) == _d(2026, 12, 17)         # Friday is off: Sunday..Thursday
+import duecal  # noqa: E402
+_ln = {"day": 25, "start": _d(2024, 1, 25), "end": _d(2027, 1, 25)}
+assert duecal.next_due(_ln, _d(2026, 12, 6)) == _d(2026, 12, 25) and duecal.next_due(_ln, _d(2026, 12, 26)) == _d(2027, 1, 25)
+assert duecal.next_due(_ln, _d(2027, 1, 26)) is None                              # past maturity
+page = client_for("risk1")[0].get("/").get_data(as_text=True)
+for words in ("clients need a call within 1 working week", "high-risk clients", "Risk exposure", "installments unpaid today",
+              "portfolio at risk", "monitored clients"):
+    assert words in page, words
+assert "instalment" not in page.lower().replace("installment", "")              # spelling: installment
+assert client_for("risk1")[0].get("/alerts?tiers=high").status_code == 200
+
+# 37. "Other Loans" is shown as "Credit Card Loans" on every page and in CSV exports; the stored data keeps SUB_TYPE.
+assert app_mod.shown("Other Loans: 12") == "Credit Card Loans: 12" and app_mod.shown(5) == 5
+assert app_mod._csv_cell("Other Loans") == "Credit Card Loans"
+with app.test_request_context():
+    from flask import render_template_string  # noqa: E402
+    assert render_template_string("{{ x }}", x="Other Loans") == "Credit Card Loans"
 
 print("All Nabd checks passed.")

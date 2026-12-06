@@ -16,10 +16,10 @@ AR = {
     "An anomaly-detection model (Isolation Forest) learns normal activity from this log, on this server only. It points a person to rows worth a look; it is never proof of wrongdoing.":
         "نموذج لكشف الحالات الشاذة (Isolation Forest) يتعلم النشاط المعتاد من هذا السجل على هذا الخادم فقط. يرشد الموظف إلى الأسطر التي تستحق المراجعة، ولا يُعد دليلًا على أي مخالفة.",
     # Dashboard hero donuts
-    "clients need a call before day 1": "عميلًا يحتاجون إلى اتصال قبل اليوم الأول", "instalments unpaid today": "قسطًا غير مسدد اليوم",
+    "clients need a call before day 1": "عميلًا يحتاجون إلى اتصال قبل اليوم الأول", "installments unpaid today": "قسطًا غير مسدد اليوم",
     "of": "من", "watched clients": "عميلًا تحت المتابعة", "unpaid on the report date": "غير مسددة في تاريخ التقرير",
     "High and Medium alerts, as a share of all clients Nabd watches": "تنبيهات المخاطر العالية والمتوسطة كنسبة من جميع العملاء تحت المتابعة",
-    "Clients 0 days past due with an instalment unpaid on the report date, as a share of watched clients":
+    "Clients 0 days past due with an installment unpaid on the report date, as a share of watched clients":
         "عملاء بتأخير صفر يوم لديهم قسط غير مسدد في تاريخ التقرير، كنسبة من العملاء تحت المتابعة",
     # Settings -> Appearance
     "Appearance": "المظهر", "Screen": "الشاشة", "Light": "فاتح", "Dark": "داكن", "Save": "حفظ",
@@ -79,7 +79,7 @@ AR = {
     "Monitoring": "قيد المراقبة", "Resolved": "تمت التسوية",
     # one-click outcomes
     "Paid": "مدفوع", "Promised": "وعد بالسداد", "Plan": "خطة سداد", "No answer": "لا رد",
-    "The instalment is paid: resolved, and the alert is paused": "تم سداد القسط: سُوّيت الحالة وأُوقف التنبيه مؤقتًا",
+    "The installment is paid: resolved, and the alert is paused": "تم سداد القسط: سُوّيت الحالة وأُوقف التنبيه مؤقتًا",
     "Reached; the client will pay on time: keep monitoring": "تم التواصل؛ سيسدد العميل في الموعد: تستمر المراقبة",
     "Reached; an approved plan was agreed: alerts pause": "تم التواصل والاتفاق على خطة معتمدة: تتوقف التنبيهات مؤقتًا",
     "Not reached: follow up later": "لم يتم الوصول إليه: تُستأنف المتابعة لاحقًا",
@@ -109,7 +109,7 @@ AR = {
     "Agree a fitting plan": "الاتفاق على خطة مناسبة", "Stays current": "يبقى منتظمًا", "No collections needed": "لا حاجة إلى التحصيل",
     "Customers watched (nothing overdue)": "العملاء تحت المراقبة (لا مستحقات متأخرة)",
     "Active alerts (High + Medium)": "التنبيهات النشطة (مرتفع + متوسط)",
-    "Instalments unpaid on REPORT_DATE (0 days)": "أقساط غير مسددة في REPORT_DATE (صفر أيام)",
+    "Installments unpaid on REPORT_DATE (0 days)": "أقساط غير مسددة في REPORT_DATE (صفر أيام)",
     "JOD unpaid on REPORT_DATE": "دينار غير مسدد في REPORT_DATE", "Due within the urgent window": "مستحقة ضمن المهلة العاجلة",
     "JOD due in 30 days from alerted customers": "دينار مستحق خلال 30 يومًا من العملاء المنبَّه عليهم",
     "Already late: in standard collections": "متأخرون حاليًا: في التحصيل الاعتيادي",
@@ -120,7 +120,7 @@ AR = {
     "Every lender due on one date": "جميع المقترضين المستحقين في تاريخ واحد",
     "Each day of the month, with amounts and outcomes": "كل يوم من الشهر، مع المبالغ والنتائج",
     "Each month of the year": "كل شهر من السنة", "Previous": "السابق", "Next": "التالي", "Report date": "تاريخ الكشف",
-    "instalments due (lender-months)": "أقساط مستحقة (مقترض-شهر)", "lenders due": "مقترضون مستحقون", "JOD due": "دينار مستحق",
+    "installments due (lender-months)": "أقساط مستحقة (مقترض-شهر)", "lenders due": "مقترضون مستحقون", "JOD due": "دينار مستحق",
     "resolved (paid)": "مسددة", "unpaid today (0 days)": "غير مسددة اليوم (صفر أيام)", "moved to collections": "أُحيلت إلى التحصيل",
     "at 30+ days": "بتأخر 30 يومًا فأكثر", "upcoming": "قادمة", "at risk": "معرضة للخطر",
     "Resolved (paid)": "مسددة", "Unpaid today (0 days)": "غير مسددة اليوم (صفر أيام)", "Moved to collections": "أُحيلت إلى التحصيل",
@@ -190,15 +190,22 @@ AR = {
     "A follow-up is created when a call outcome is logged (promise, no answer, plan, escalation) or when Awn calls a client. Neither has happened since this Retail DATA sheet was loaded, so every list is empty.": "تُنشأ مهمة المتابعة عند تسجيل نتيجة اتصال (وعد، لا رد، خطة، تصعيد) أو عندما يتصل عون بالعميل. لم يحدث أي منهما منذ تحميل كشف البيانات هذا، لذا جميع القوائم فارغة.",
     "clients are High or Medium and waiting for a first contact.": "عميلاً بمستوى مرتفع أو متوسط بانتظار أول تواصل.",
     "Awn last ran on": "آخر تشغيل لعون في", "Awn has not run yet.": "لم يعمل عون بعد.",
-    "Awn calls the clients whose instalment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
+    "Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
     "Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.": "لا يمكن لإدارة مخاطر الائتمان تسجيل المكالمات؛ ينشئ المحصلون وقادة الفرق مهام المتابعة من قائمة التنبيهات.",
-    "Open my call list": "فتح قائمة اتصالاتي", "Retraining… under a minute": "جارٍ إعادة التدريب… أقل من دقيقة",
+    "Open my call list": "فتح قائمة اتصالاتي",
+    "clients need a call within 1 working week": "عميلًا يحتاجون إلى اتصال خلال أسبوع عمل واحد",
+    "alerts unpaid today or due by": "تنبيهات غير مسددة اليوم أو مستحقة حتى", "high-risk clients": "عميلًا عالي المخاطر",
+    "Risk exposure": "التعرض للمخاطر", "outstanding": "رصيد قائم", "portfolio at risk": "من المحفظة معرضة للمخاطر",
+    "flagged of": "عميلًا مُنبَّهًا من أصل", "monitored clients": "عميلًا تحت المراقبة",
+    "High and Medium alerts with an installment unpaid today or due within the next 5 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients": "تنبيهات مرتفعة ومتوسطة لديها قسط غير مسدد اليوم أو مستحق خلال أيام العمل الخمسة القادمة (الأحد إلى الخميس؛ تواريخ الاستحقاق تقديرية كما في التقويم)، كنسبة من العملاء تحت المتابعة",
+    "Clients the model rates High; risk exposure is their outstanding balance on every facility": "العملاء الذين يصنفهم النموذج مرتفعي المخاطر؛ التعرض للمخاطر هو رصيدهم القائم على جميع التسهيلات",
+    "Flagged clients (High + Medium) ÷ monitored clients": "العملاء المُنبَّه عليهم (مرتفع + متوسط) ÷ العملاء تحت المراقبة", "Retraining… under a minute": "جارٍ إعادة التدريب… أقل من دقيقة",
     "Retrains automatically every day at 12:00 AM and re-scores every client (Windows Task Scheduler: Nabd nightly retrain). Use Retrain now only when you cannot wait for tonight.": "يُعاد التدريب تلقائياً كل يوم الساعة 12:00 منتصف الليل ويُعاد تقييم جميع العملاء (مجدول مهام Windows: Nabd nightly retrain). استخدم إعادة التدريب الآن فقط إذا لم تستطع الانتظار حتى الليلة.",
     "Close the follow-up for": "إغلاق مهمة المتابعة للعميل", "Note (optional)": "ملاحظة (اختيارية)",
     "Promise to pay": "وعد بالسداد", "Check that the promised payment arrived": "التحقق من ورود الدفعة الموعود بها",
     "Call again": "معاودة الاتصال", "The client was not reached: call again": "لم يتم الوصول إلى العميل: أعد الاتصال به",
     "Plan check": "التحقق من الخطة",
-    "Confirm the plan in the core system, then check the first instalment": "تأكيد الخطة في النظام البنكي الرئيسي، ثم التحقق من القسط الأول",
+    "Confirm the plan in the core system, then check the first installment": "تأكيد الخطة في النظام البنكي الرئيسي، ثم التحقق من القسط الأول",
     "Escalation": "تصعيد", "Team lead: review the case and decide the next step": "قائد الفريق: مراجعة الحالة وتحديد الخطوة التالية",
     "Awn hand-off": "تحويل من عون",
     "Awn transferred the call: a colleague calls the client back today": "حوّل عون المكالمة: يعاود أحد الزملاء الاتصال بالعميل اليوم",
@@ -237,8 +244,8 @@ AR.update({
     "better": "أفضل", "worse": "أسوأ", "no change": "بلا تغيير",
     "First sheet: no comparison yet": "الكشف الأول: لا مقارنة بعد", "No promises to compare yet": "لا وعود للمقارنة بعد",
     "No monthly sheet yet: no comparison": "لا يوجد كشف شهري بعد: لا مقارنة",
-    "{a} clients need a call before day 1; {u} instalments are unpaid today.":
-        "{a} عميلًا يحتاجون إلى اتصال قبل اليوم الأول من التأخر؛ و{u} قسطًا غير مسدد اليوم.",
+    "{a} clients need a call within 1 working week; {u} installments are unpaid today.":
+        "{a} عميلًا يحتاجون إلى اتصال خلال أسبوع عمل واحد؛ و{u} قسطًا غير مسدد اليوم.",
     "{a} clients need a call before their next payment; {u} fall due within {d} days.":
         "{a} عميلًا يحتاجون إلى اتصال قبل قسطهم القادم؛ يستحق منها {u} خلال {d} أيام.",
     "No client needs a call today: {w} clients are up to date.": "لا يحتاج أي عميل إلى اتصال اليوم: {w} عميلًا ملتزمون بالسداد.",
@@ -252,7 +259,7 @@ AR.update({
         "عملاء يجب التواصل معهم قبل قسطهم القادم. التغيّر: مقارنةً بمستوياتهم في الكشف السابق (prev_tier).",
     "Balance of High and Medium clients, as on the Alerts list (|JOD| on every facility): {jod} JOD. Opens Insights.":
         "رصيد عملاء المخاطر العالية والمتوسطة كما في قائمة التنبيهات (|JOD| في كل تسهيل): {jod} دينار. يفتح التحليلات.",
-    "Instalments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar on that day.":
+    "Installments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar on that day.":
         "أقساط استحقت في تاريخ التقرير ولم تُسدَّد بعد وبلا أيام تأخر: {jod} دينار. يفتح التقويم على ذلك اليوم.",
     "Promises closed in the last 90 days that were kept ({k} kept, {b} broken). Change: promises due since the previous sheet against those due before it. Opens Follow-up.":
         "الوعود المغلقة خلال آخر 90 يومًا التي تم الوفاء بها ({k} وُفي بها، {b} أُخلّ بها). التغيّر: الوعود المستحقة منذ الكشف السابق مقابل ما قبله. يفتح المتابعة.",
@@ -261,7 +268,7 @@ AR.update({
     # key insights and recommended actions
     "Key insights and risks": "أبرز الاستنتاجات والمخاطر", "Computed from the numbers on this page": "محسوبة من أرقام هذه الصفحة",
     "Good": "جيد", "Note": "ملاحظة", "Recommended actions": "الإجراءات الموصى بها",
-    "{n} clients have an instalment unpaid on the report date ({jod} JOD) and are still at 0 days past due.":
+    "{n} clients have an installment unpaid on the report date ({jod} JOD) and are still at 0 days past due.":
         "لدى {n} عميلًا قسط غير مسدد في تاريخ التقرير ({jod} دينار) وما زالوا بلا أيام تأخر.",
     "Clients past due rose from {a} to {b} of financed clients between {d1} and {d2}.":
         "ارتفعت نسبة العملاء المتأخرين من {a} إلى {b} من عملاء التمويل بين {d1} و{d2}.",

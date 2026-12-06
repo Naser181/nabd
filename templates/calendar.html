@@ -6,8 +6,8 @@
 {% block content %}
 <div class="head">
   <h1>{{ t('Due-date calendar') }}</h1>
-  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}When instalments fall due, how much, on which loan types, and what happened: paid, unpaid today, or moved to the collection phase. Status as of {{ report or rep }}{% if report %} (the Retail DATA sheet's REPORT_DATE){% endif %}. {{ '{:,}'.format(scheduled) }} instalment loans scheduled.</p>
-  <p class="note small">Due dates are <b>estimated</b>: the instalment day is the START_DATE's day of the month and the amount is what is owed ÷ months left to MATURITY_DATE, until the core system's schedule is connected. Cards and overdrawn accounts have no fixed instalment and are not shown.</p>
+  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}When installments fall due, how much, on which loan types, and what happened: paid, unpaid today, or moved to the collection phase. Status as of {{ report or rep }}{% if report %} (the Retail DATA sheet's REPORT_DATE){% endif %}. {{ '{:,}'.format(scheduled) }} installment loans scheduled.</p>
+  <p class="note small">Due dates are <b>estimated</b>: the installment day is the START_DATE's day of the month and the amount is what is owed ÷ months left to MATURITY_DATE, until the core system's schedule is connected. Cards and overdrawn accounts have no fixed installment and are not shown.</p>
 </div>
 {% include "_filter.html" %}
 
@@ -27,8 +27,8 @@
 
 {% set a = total %}
 <div class="tiles">
-  <div class="tile" tabindex="0" data-tip="{% if view == 'year' %}Instalments due in the year: each lender counts once per month they owe{% else %}Lenders with an instalment due in this {{ view }}{% endif %}"><b>{{ '{:,}'.format(a.n) }}</b><span>{{ t('instalments due (lender-months)') if view == 'year' else t('lenders due') }}</span></div>
-  <div class="tile" tabindex="0" data-tip="Estimated instalment amounts due"><b>{{ money(a.amount) }}</b><span>{{ t('JOD due') }}</span></div>
+  <div class="tile" tabindex="0" data-tip="{% if view == 'year' %}Installments due in the year: each lender counts once per month they owe{% else %}Lenders with an installment due in this {{ view }}{% endif %}"><b>{{ '{:,}'.format(a.n) }}</b><span>{{ t('installments due (lender-months)') if view == 'year' else t('lenders due') }}</span></div>
+  <div class="tile" tabindex="0" data-tip="Estimated installment amounts due"><b>{{ money(a.amount) }}</b><span>{{ t('JOD due') }}</span></div>
   <div class="tile t-watch" tabindex="0" data-tip="Due on or before the report date and paid: nothing overdue from that date"><b>{{ '{:,}'.format(a.resolved) }}</b><span>{{ t('resolved (paid)') }}</span></div>
   <div class="tile t-medium" tabindex="0" data-tip="Fell due and unpaid, still at 0 days past due: the last moment before collections"><b>{{ '{:,}'.format(a.unpaid) }}</b><span>{{ t('unpaid today (0 days)') }}</span></div>
   <div class="tile t-high" tabindex="0" data-tip="Unpaid and now past due: moved to the collection phase ({{ a.c30 }} of them 30+ days)"><b>{{ '{:,}'.format(a.collections) }}</b><span>{{ t('moved to collections') }}{% if a.c30 %} · {{ a.c30 }} {{ t('at 30+ days') }}{% endif %}</span></div>
@@ -87,13 +87,13 @@
 <section class="card">
   <h2>Lenders due on {{ sel.strftime('%d %B %Y') }}</h2>
   <div class="scroll"><table>
-    <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>SUB_TYPE</th><th class="num">Instalment (est.)</th><th>Outcome</th><th class="num">NUMBER_OF_DUEDAY</th><th>Risk</th></tr></thead>
+    <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>SUB_TYPE</th><th class="num">Installment (est.)</th><th>Outcome</th><th class="num">NUMBER_OF_DUEDAY</th><th>Risk</th></tr></thead>
     <tbody>{% for r in rows %}
       <tr><td class="nowrap"><a href="{{ url_for('customer', cid=r.CUSTOMER_NO) }}" dir="ltr">{{ r.CUSTOMER_NO }}</a><div class="small muted">{{ r.name }}</div></td>
         <td>{{ r.type }}</td><td class="num">{{ money(r.amount) }}</td>
         <td><span class="status st-badge st-{{ r.status }}">{{ t(labels[r.status]) }}</span></td><td class="num">{{ r.dpd }}</td>
         <td>{% if r.tier %}<span class="pill t-{{ r.tier|lower }}">{{ t(r.tier) }}</span>{% else %}–{% endif %}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">No instalments due on this date.</td></tr>{% endfor %}</tbody>
+    {% else %}<tr><td colspan="6" class="muted">No installments due on this date.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if shown > rows|length %}<p class="small muted">Showing {{ rows|length }} of {{ '{:,}'.format(shown) }}: collections and unpaid first, then by amount.</p>{% endif %}
 </section>

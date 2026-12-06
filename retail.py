@@ -47,7 +47,7 @@ CATS = ["SUB_TYPE", "GL", "ACCOUNT_CLASS", "BRANCH_CODE", "ECONOMIC_SECTOR", "CO
 NUMS = ["AMOUNT_DISBURSED_LCY", "DEBIT_INTEREST_RATE", "TENOR_MONTHS"]
 FEATURES = CATS + NUMS
 PROTECTED = ["GENDER", "NATIONALITY", "CORPORATE_GENDER"]  # never inputs; fairness checks only
-NOT_FINANCING = {"Overdrawn"}  # current accounts in debit: no instalment schedule, not a new lender
+NOT_FINANCING = {"Overdrawn"}  # current accounts in debit: no installment schedule, not a new lender
 LABEL_DAYS, SEASONED, LOOKBACK, NEW_MONTHS = 30, 12, 48, 12
 LABELS = {"SUB_TYPE": "Product type", "GL": "GL product line", "ACCOUNT_CLASS": "Account class",
           "BRANCH_CODE": "Branch", "ECONOMIC_SECTOR": "Economic sector", "COMMERCIAL_SECTOR": "Commercial sector",
@@ -376,7 +376,7 @@ def snapshot_signals(r, x, rep):
     """Early-warning signs read straight from the sheet (codes defined in scoring.SIGNALS)."""
     out = []
     if x["dpd"] == 0 and x["overdue"] > 0:
-        out.append("OVD1")  # an instalment fell due and is unpaid, but no day has passed yet
+        out.append("OVD1")  # an installment fell due and is unpaid, but no day has passed yet
     if x["end"] and x["end"] < rep and x["owed"] > 0:
         out.append("MAT1")
     if r["CIF_STATUS"] == "WACH":
@@ -547,7 +547,7 @@ def load_into_nabd(con, collectors):
     """Make the latest sheet Nabd's customers and facilities, with the sheet's own fields and values (safe to rerun
     every month: existing clients are updated in place).
 
-    Fields the sheet does not hold (mobile, instalment, due day, salary, monthly behaviour) stay empty: nothing
+    Fields the sheet does not hold (mobile, installment, due day, salary, monthly behaviour) stay empty: nothing
     is invented for a real client. Customers go to collectors by BRANCH_CODE so a branch has one owner.
     """
     report = latest_report(con)

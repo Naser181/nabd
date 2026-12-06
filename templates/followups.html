@@ -32,7 +32,7 @@
   {% if user.role in ('lead', 'risk') %}
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="followups"><input type="hidden" name="window" value="tomorrow">
-    <button data-tip="{{ t('Awn calls the clients whose instalment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.') }}">{{ t('Run Awn now') }}{{ ' (' ~ t('simulation') ~ ')' if awn_mode == 'simulation' }}</button>
+    <button data-tip="{{ t('Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.') }}">{{ t('Run Awn now') }}{{ ' (' ~ t('simulation') ~ ')' if awn_mode == 'simulation' }}</button>
   </form>
   {% if user.role == 'risk' %}<p class="small muted">{{ t('Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.') }}</p>{% endif %}
   {% else %}

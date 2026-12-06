@@ -18,7 +18,7 @@
     <div class="tile" tabindex="0" data-tip="NUMBER_OF_DUEDAY on the report date."><b>{{ r.NUMBER_OF_DUEDAY or '0' }}</b><span>days past due now</span></div>
   </div>
   {% if not s.is_new %}<p class="small muted">Not a new client: this score is for reference only; Nabd's behaviour alerts watch existing clients.</p>{% endif %}
-  {% else %}<p class="small muted">Not scored: {{ 'overdrawn current accounts have no instalments' if r.SUB_TYPE == 'Overdrawn' else 'import the latest sheet to score it' }}.</p>{% endif %}
+  {% else %}<p class="small muted">Not scored: {{ 'overdrawn current accounts have no installments' if r.SUB_TYPE == 'Overdrawn' else 'import the latest sheet to score it' }}.</p>{% endif %}
   <dl class="details sheet">
     {% for c in columns %}
     <div{% if role.get(c) %} tabindex="0" data-tip="{{ role[c] }}"{% endif %}><dt>{{ c }}{% if role.get(c) %} <span class="small muted">· {{ role[c] }}</span>{% endif %}</dt>

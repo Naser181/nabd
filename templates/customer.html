@@ -92,7 +92,7 @@
       <div class="bar"><i class="w-{{ [10, (p * 10)|round|int]|min }}"></i></div>
       <span class="small nowrap">{{ '%.0f'|format(p * 100) }}%</span></div>
     {% endfor %}
-    <p class="small muted">One ML model per playbook scenario estimates how likely this customer is to show it, learned from similar clients. "Now" marks the scenario already seen. {% if forecasts|length < 3 %}The Retail DATA sheet can only teach the scenarios it shows (unpaid instalment, behind schedule); salary, card, cheque and cash-flow forecasts need monthly account data.{% endif %}</p>
+    <p class="small muted">One ML model per playbook scenario estimates how likely this customer is to show it, learned from similar clients. "Now" marks the scenario already seen. {% if forecasts|length < 3 %}The Retail DATA sheet can only teach the scenarios it shows (unpaid installment, behind schedule); salary, card, cheque and cash-flow forecasts need monthly account data.{% endif %}</p>
     {% else %}<p class="muted">Scenario models not trained yet: Settings → Model → Retrain now (or tonight's 12:00 AM retrain).</p>{% endif %}
   </section>
 </div>
@@ -163,7 +163,7 @@
 <section class="card">
   <h2>Facilities <span class="muted small">as in the Retail DATA sheet</span></h2>
   <div class="scroll">
-  <table><thead><tr><th>ACCOUNT</th><th>SUB_TYPE</th><th>GL_DESC</th><th>CCY</th><th class="num">JOD</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">DEBIT_INTEREST_RATE</th><th>START_DATE</th><th>MATURITY_DATE</th><th>ACC_STATUS</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Instalment</th><th class="num">Limit</th><th>Due day</th></tr></thead><tbody>
+  <table><thead><tr><th>ACCOUNT</th><th>SUB_TYPE</th><th>GL_DESC</th><th>CCY</th><th class="num">JOD</th><th class="num">AMOUNT_DISBURSED_LCY</th><th class="num">DEBIT_INTEREST_RATE</th><th>START_DATE</th><th>MATURITY_DATE</th><th>ACC_STATUS</th><th class="num">NUMBER_OF_DUEDAY</th><th class="num">Installment</th><th class="num">Limit</th><th>Due day</th></tr></thead><tbody>
   {% for p in products %}<tr><td class="nowrap">{{ p.ACCOUNT }}</td><td>{{ p.SUB_TYPE }}</td><td>{{ p.GL_DESC }}</td><td>{{ p.CCY }}</td>
     <td class="num">{{ '{:,.3f}'.format(p.JOD) }}</td><td class="num">{{ '{:,.0f}'.format(p.AMOUNT_DISBURSED_LCY) if p.AMOUNT_DISBURSED_LCY else '–' }}</td>
     <td class="num">{{ p.DEBIT_INTEREST_RATE }}</td><td class="nowrap">{{ p.START_DATE or '–' }}</td><td class="nowrap">{{ p.MATURITY_DATE or '–' }}</td><td>{{ p.ACC_STATUS }}</td>

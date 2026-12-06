@@ -45,20 +45,20 @@ def add_months(d, n):
     return date(d.year + y, m + 1, min(d.day, 28))
 
 
-def loan_history(cid, loan_type, balance, instalment):
+def loan_history(cid, loan_type, balance, installment):
     """SYNTHETIC (amount disbursed, months already paid): what is still owed plus the principal repaid so far.
 
     Seeded by customer and loan, so a fresh seed and a backfill agree. Always at least the outstanding balance.
     """
     balance = abs(balance)
-    rng = random.Random(f"financed-{cid}-{loan_type}-{instalment}")
+    rng = random.Random(f"financed-{cid}-{loan_type}-{installment}")
     paid_months = rng.randint(3, 48)
-    principal_share = rng.uniform(0.75, 0.9)  # the rest of each instalment was interest
-    return max(round(balance, -2), round(balance + instalment * paid_months * principal_share, -2)), paid_months
+    principal_share = rng.uniform(0.75, 0.9)  # the rest of each installment was interest
+    return max(round(balance, -2), round(balance + installment * paid_months * principal_share, -2)), paid_months
 
 
-def amount_financed(cid, loan_type, balance, instalment):
-    return loan_history(cid, loan_type, balance, instalment)[0]
+def amount_financed(cid, loan_type, balance, installment):
+    return loan_history(cid, loan_type, balance, installment)[0]
 
 
 def position(cid, tenure_months, salary_transfer, products, last_month, today=None):

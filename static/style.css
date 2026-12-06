@@ -745,7 +745,7 @@ svg.chart a.hit:hover .cat, svg.chart a.hit:focus .cat { fill: var(--text); text
 .sw-dark i:nth-child(2) { background: #EDE8E1; } .sw-dark i:nth-child(3) { background: var(--brand-gradient); }
 /* Dashboard hero: two small donuts side by side (white on the brand gradient, both themes) */
 .hero-donuts { display: flex; flex-wrap: wrap; gap: var(--s3); margin: var(--s3) 0 var(--s3); }
-.donut-card { display: flex; align-items: center; gap: var(--s3); flex: 0 1 360px; padding: var(--s2) var(--s4) var(--s2) var(--s2);
+.donut-card { display: flex; align-items: center; gap: var(--s3); flex: 1 1 270px; max-width: 420px; padding: var(--s2) var(--s4) var(--s2) var(--s2);
   border-radius: var(--r); background: rgba(15, 15, 20, .30); border: 1px solid rgba(255, 255, 255, .18); color: #FFFFFF;
   text-decoration: none; transition: background-color .2s, translate .2s var(--ease); }
 .donut-card:hover, .donut-card:focus-visible { background: rgba(15, 15, 20, .45); translate: 0 -2px; color: #FFFFFF; }

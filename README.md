@@ -29,7 +29,7 @@ Nabd watches retail customers who are **up to date**, spots changes in their pay
 5. **Scores every client who owes the bank.**
    - Clients at 0 days past due are watched. Clients 1+ days past due are already late, so standard collections handles them.
    - Each watched client gets the model's probability plus rule signals read from the sheet:
-     - **OVD1:** an overdue amount at 0 days past due. The instalment fell due and is unpaid, which forces High.
+     - **OVD1:** an overdue amount at 0 days past due. The installment fell due and is unpaid, which forces High.
      - **MAT1:** a balance is still owed after MATURITY_DATE.
      - **WCH1:** CIF_STATUS is WACH.
    - A tested idea, "owes more than the schedule", pointed the wrong way, so it is a model input only, not a rule.
@@ -56,9 +56,9 @@ The best test AUC is deployed after isotonic calibration; the scorecard wins any
   - **Unpaid today:** fell due, still at 0 days past due.
   - **Moved to collections:** unpaid and past due; 30+ days is shown separately.
   - **Upcoming:** after REPORT_DATE, with how many are High/Medium alerts today.
-- **Estimates:** due dates are estimated until the core system's schedule is connected. The instalment day is the START_DATE's day of the month, and the amount is what is owed ÷ months left to MATURITY_DATE.
-- **How outcomes are read:** from the sheet's arrears. An instalment due on date D counts as unpaid when NUMBER_OF_DUEDAY reaches back to D. Each new monthly sheet updates them.
-- **Excluded:** cards and overdrawn accounts have no fixed instalment, so they don't appear.
+- **Estimates:** due dates are estimated until the core system's schedule is connected. The installment day is the START_DATE's day of the month, and the amount is what is owed ÷ months left to MATURITY_DATE.
+- **How outcomes are read:** from the sheet's arrears. An installment due on date D counts as unpaid when NUMBER_OF_DUEDAY reaches back to D. Each new monthly sheet updates them.
+- **Excluded:** cards and overdrawn accounts have no fixed installment, so they don't appear.
 
 **AI prediction on the Alerts (`retail.explain`).** Every alert shows the deployed model's chance of slipping behind, with a small bar. For every client at Watch level or above, it also lists the AI's top 3 reasons, for example "Commercial sector: …, +4.2 pts".
 
@@ -67,7 +67,7 @@ The best test AUC is deployed after isotonic calibration; the scorecard wins any
 - **New lenders filter:** the Alerts **New lenders** filter lists new clients the new-lender model rates High or Medium, ranked by their chance of reaching 30+ days late once seasoned.
 - **Cost:** about 12 seconds to rescore the full sheet. SHAP values are the upgrade path if per-client explanations need to be exact.
 
-Nothing is invented for real clients. Mobile numbers, instalment dates, salary and monthly behaviour are not in the sheet and stay empty, which has three effects:
+Nothing is invented for real clients. Mobile numbers, installment dates, salary and monthly behaviour are not in the sheet and stay empty, which has three effects:
 
 - The customer page says so, and Awn cannot call anyone (no phone numbers).
 - Jev is blocked for sheet clients.
@@ -77,7 +77,7 @@ Importing each month's sheet builds the history that the behaviour signals (sala
 
 ## Same fields and formats as the Retail DATA sheet
 
-Every customer and facility record uses the sheet's field names (in capitals) and value formats. Nabd's own fields stay lower-case: salary transfer, collector, instalment, credit limit, due day, mobile, and the monthly behaviour.
+Every customer and facility record uses the sheet's field names (in capitals) and value formats. Nabd's own fields stay lower-case: salary transfer, collector, installment, credit limit, due day, mobile, and the monthly behaviour.
 
 | Nabd record | Sheet fields and formats |
 | --- | --- |
@@ -149,7 +149,8 @@ Translated: the top navigation and its tooltips; page titles and main headings; 
 A short summary: new High alerts since the previous sheet (`prev_tier` not High, now High) and the High / Medium totals; clients and JOD unpaid on the report date; the top 3 branches by High alerts; clients resolved (Paid) and plans agreed in the last 24 hours; an "Open Nabd" link.
 
 - **Settings → Daily digest:** leads and credit risk can **Preview** it; credit risk configures delivery by **email (SMTP:** server, port, STARTTLS, username, password, From, To list**)** or a **Microsoft Teams incoming-webhook URL** (https only), the on/off flag and the address for the "Open Nabd" link, and can **Send test** once configured. Addresses are validated. Saved in `digest.json` next to the database (like `awn.json`); the password and webhook are never shown again (a blank field keeps the saved one) and never written to the database or audit log.
-- **Nightly retrain (Windows Task Scheduler, task "Nabd nightly retrain", daily 12:00 AM):** runs `.\.venv\Scripts\python.exe -m flask --app app train` in the Nabd folder (retrain the main and scenario models, deploy the winner, re-score everyone; under a minute) and appends to `instanceetrain.log`. Re-create it with `Register-ScheduledTask` if the folder moves; it runs while you are signed in, and catches up after a missed midnight.
+- **Nightly retrain (Windows Task Scheduler, task "Nabd nightly retrain", daily 12:00 AM):** runs `.\.venv\Scripts\python.exe -m flask --app app train` in the Nabd folder (retrain the main and scenario models, deploy the winner, re-score everyone; under a minute) and appends to `instance
+etrain.log`. Re-create it with `Register-ScheduledTask` if the folder moves; it runs while you are signed in, and catches up after a missed midnight.
 - **Daily run (Windows Task Scheduler):** `.\.venv\Scripts\python.exe -m flask --app app digest` sends it when it is on and configured, and otherwise only prints it. Schedule it after `score`, for example each weekday at 07:30, with "Start in" set to the Nabd folder.
 
 ## Control group (measure the real effect)
@@ -173,9 +174,9 @@ Closes the loop: alert, call, commitment, check, kept or broken. Every logged ou
 
 Awn is the bank's AI agents, linked to the call centre. Each day after scoring (`flask --app app awn-run`, or **Run Awn now** on Follow-up → Awn calls for leads and credit risk), Nabd:
 
-1. Selects watched customers whose instalment is due in `awn_days_before` days (default 1), or unpaid on the report date (OVD1, with the report date as the instalment date), skipping anyone at the contact limit, with a plan agreed, with an inactive customer file, in the control group, or already contacted for that instalment.
-2. Checks the current-account balance against the instalment.
-3. **High risk** (or High + Medium, setting `awn_call_tiers`): Awn places an AI call (`POST /v1/calls`). It opens by saying it is Bank al Etihad's virtual assistant, listens, offers an approved option (due-date move, card instalment plan, reminder on salary day), or **transfers to a person** on request, distress, job loss or a dispute.
+1. Selects watched customers whose installment is due in `awn_days_before` days (default 1), or unpaid on the report date (OVD1, with the report date as the installment date), skipping anyone at the contact limit, with a plan agreed, with an inactive customer file, in the control group, or already contacted for that installment.
+2. Checks the current-account balance against the installment.
+3. **High risk** (or High + Medium, setting `awn_call_tiers`): Awn places an AI call (`POST /v1/calls`). It opens by saying it is Bank al Etihad's virtual assistant, listens, offers an approved option (due-date move, card installment plan, reminder on salary day), or **transfers to a person** on request, distress, job loss or a dispute.
 4. **Funds short** and the call unanswered or declined, or a Medium-risk customer: a kind Arabic + English SMS reminder (`POST /v1/messages`).
 5. Logs everything in `action_log` and the contact history (as "Awn (AI agent)", an account that cannot sign in), so alert statuses, contact limits and escalations stay in sync. Hand-offs show as **Awaiting a colleague** until a collector or team lead marks them handled.
 
@@ -217,7 +218,7 @@ Six extra gradient-boosting models, trained with the main model, each predict wh
 
 ## One-line risk summary (`scoring.summary`)
 
-Every alert gets one plain sentence, shown at the top of the customer page's Risk card and as the tooltip on the Alerts list's AI prediction. It is built only from what Nabd already stores in `scores`: the risk level (the override if set), the deployed model's chance, the top 2 AI reasons, the top 1-2 rule signals and, when an instalment is unpaid on the report date, its amount. Nothing is generated or invented, there is no language model, and the wording never says "default", that a payment was missed, or anything legal. Retail DATA clients get no time window; behaviour-model clients get "in the next 60 days".
+Every alert gets one plain sentence, shown at the top of the customer page's Risk card and as the tooltip on the Alerts list's AI prediction. It is built only from what Nabd already stores in `scores`: the risk level (the override if set), the deployed model's chance, the top 2 AI reasons, the top 1-2 rule signals and, when an installment is unpaid on the report date, its amount. Nothing is generated or invented, there is no language model, and the wording never says "default", that a payment was missed, or anything legal. Retail DATA clients get no time window; behaviour-model clients get "in the next 60 days".
 
 ## Eval Agent and Jev (`evalagent.py`)
 

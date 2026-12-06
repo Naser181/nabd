@@ -6,7 +6,7 @@
 <section class="card awn-intro" tabindex="0" data-tip="{{ t('Every call and SMS by Awn, what customers said, and the solutions given') }}">
   <div class="eyebrow">{{ t('Awn calls (simulated)') }} · Nabd + Awn</div>
   <h2>{{ t('What we did, and what customers told us') }}</h2>
-  <p>The day before an instalment is due (or on the report date when an instalment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
+  <p>The day before an installment is due (or on the report date when an installment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
 </section>
 
 {% if mode == 'simulation' %}
@@ -17,14 +17,14 @@
   <div class="tile" tabindex="0" data-tip="Every action Awn took for your customers: calls and SMS reminders."><b>{{ stats.total }}</b><span>actions logged</span></div>
   <div class="tile" tabindex="0" data-tip="AI calls placed, and the share the customer answered."><b>{{ stats.calls }}</b><span>calls{% if stats.answer_pct is not none %}, {{ stats.answer_pct }}% answered{% endif %}</span></div>
   <div class="tile t-watch" tabindex="0" data-tip="Calls that ended with a promise to pay or an agreed plan."><b>{{ stats.resolved }}</b><span>resolved by Awn (promise or plan)</span></div>
-  <div class="tile" tabindex="0" data-tip="Kind reminders sent because the balance could not cover the instalment."><b>{{ stats.sms }}</b><span>SMS reminders (funds short)</span></div>
+  <div class="tile" tabindex="0" data-tip="Kind reminders sent because the balance could not cover the installment."><b>{{ stats.sms }}</b><span>SMS reminders (funds short)</span></div>
   <div class="tile t-high" tabindex="0" data-tip="Calls Awn handed to a person (distress, job loss, dispute, or the customer asked) still waiting for a call-back."><b>{{ stats.awaiting }}</b><span>awaiting a colleague</span></div>
 </div>
 
 {% if user.role in ('lead', 'risk') %}
 <section class="card awn-run">
   <h2>{{ t('Run Awn now') }}</h2>
-  <p class="small muted">Awn runs automatically each day after scoring (<code>flask --app app awn-run</code>). It skips customers at the contact limit, with a plan agreed, with an inactive file, or already contacted for this instalment.</p>
+  <p class="small muted">Awn runs automatically each day after scoring (<code>flask --app app awn-run</code>). It skips customers at the contact limit, with a plan agreed, with an inactive file, or already contacted for this installment.</p>
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in {{ days_before }} day{{ 's' if days_before != 1 }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>

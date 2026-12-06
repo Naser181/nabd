@@ -27,7 +27,7 @@ def _cure(s, outcome, sms_after):
 
 
 def outcome_mix(con):
-    """Outcome shares of Awn calls so far (one per customer and instalment); defaults while there are too few."""
+    """Outcome shares of Awn calls so far (one per customer and installment); defaults while there are too few."""
     rows = con.execute("SELECT outcome FROM action_log WHERE channel = 'call' AND status != 'Failed'").fetchall()
     if len(rows) < 5:
         return DEFAULT_MIX, False

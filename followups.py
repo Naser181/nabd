@@ -11,7 +11,7 @@ import scoring
 KINDS = {  # kind: (title, what to do)
     "promise": ("Promise to pay", "Check that the promised payment arrived"),
     "retry": ("Call again", "The client was not reached: call again"),
-    "plan_check": ("Plan check", "Confirm the plan in the core system, then check the first instalment"),
+    "plan_check": ("Plan check", "Confirm the plan in the core system, then check the first installment"),
     "escalation": ("Escalation", "Team lead: review the case and decide the next step"),
     "awn_handoff": ("Awn hand-off", "Awn transferred the call: a colleague calls the client back today"),
 }
@@ -78,7 +78,7 @@ def check_sheet(con, report):
     for fid, cid, kind, due in con.execute("SELECT id, CUSTOMER_NO, kind, due_date FROM followups "
                                            "WHERE status = 'open' AND substr(created_at, 1, 10) < ?", (rep,)).fetchall():
         sc = scores.get(cid)
-        ok = bool(sc and sc[1] and not (not sc[2] and (sc[3] or 0) > 0))  # in scope, no instalment unpaid on REPORT_DATE
+        ok = bool(sc and sc[1] and not (not sc[2] and (sc[3] or 0) > 0))  # in scope, no installment unpaid on REPORT_DATE
         if sc is None:
             result = "resolved"
         elif kind == "promise" and due <= rep:

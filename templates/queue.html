@@ -3,7 +3,7 @@
 {% block content %}
 <div class="head">
   <h1>{% if show == 'call' %}{{ t("Today's alerts") }}{% elif show == 'watch' %}{{ t('Watch list') }}{% elif show == 'escalated' %}{{ t('Escalated to team lead') }}{% elif show == 'new' %}{{ t('New lenders the AI expects to struggle') }}{% else %}{{ t('All watched customers') }}{% endif %}</h1>
-  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}{% if show == 'new' %}Clients who started financing in the last 12 months, ranked by the AI's chance they reach 30+ days late once their financing has run 1–4 years. Welcome them early: a call, a salary-day due date, a watch from the first instalment.{% else %}Every customer here is still up to date. The AI prediction is the deployed model's chance of slipping behind; its reasons are the inputs pushing that client's risk up most. Sorted by risk, days to the next payment, newly flagged, then balance.{% endif %} Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
+  <p class="muted">{% if user.role == 'collector' %}Your assigned customers. {% endif %}{% if show == 'new' %}Clients who started financing in the last 12 months, ranked by the AI's chance they reach 30+ days late once their financing has run 1–4 years. Welcome them early: a call, a salary-day due date, a watch from the first installment.{% else %}Every customer here is still up to date. The AI prediction is the deployed model's chance of slipping behind; its reasons are the inputs pushing that client's risk up most. Sorted by risk, days to the next payment, newly flagged, then balance.{% endif %} Scored {{ scored_at.replace('T', ' ') if scored_at else 'never' }}.</p>
 </div>
 {% include "_filter.html" %}
 <div class="tiles">

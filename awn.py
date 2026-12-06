@@ -20,7 +20,7 @@ CONF_FILE = None  # set by app.py: instance/awn.json (URL + key), never in the c
 DISCLOSURE = ("Hello {name}, this is Awn, Bank al Etihad's virtual assistant. This call may be recorded. "
               "I'm calling about your {product} payment due on {due}.")
 SMS_TEXT = {
-    "en": ("Dear {name}, a kind reminder that your instalment of {amount} JOD is due on {due}. Your account balance "
+    "en": ("Dear {name}, a kind reminder that your installment of {amount} JOD is due on {due}. Your account balance "
            "may not cover it, so please deposit the amount before the due date. Need help? Call us on [call centre number]."),
     "ar": ("عزيزنا {name}، نذكّرك بلطف بأن قسطك بقيمة {amount} دينار مستحق بتاريخ {due}. قد لا يغطي رصيد حسابك المبلغ، "
            "لذا يرجى إيداعه قبل تاريخ الاستحقاق. للمساعدة اتصل بنا على [رقم مركز الاتصال]."),
@@ -112,10 +112,10 @@ _REPLIES = {
                 "Transferred to a person to discuss support options.", "transferred")],
     "income": [("My income dropped this month, I can pay part of it.", "reduced_income",
                 "Transferred to a person to review rescheduling options.", "transferred"),
-               ("It's a temporary dip, I'll cover the instalment by the due date.", "temporary",
+               ("It's a temporary dip, I'll cover the installment by the due date.", "temporary",
                 "Customer confirmed payment by the due date.", "promise_to_pay")],
     "card": [("The card balance is getting heavy.", "card_pressure",
-              "Explained the card instalment plan [per bank policy]; customer asked to set it up.", "plan_agreed"),
+              "Explained the card installment plan [per bank policy]; customer asked to set it up.", "plan_agreed"),
              ("I'll pay the full amount tomorrow.", "will_pay", "Customer confirmed payment.", "promise_to_pay")],
     "cashflow": [("It's a tight month, but I'll transfer the money tonight.", "will_pay",
                   "Customer confirmed a transfer before the due date.", "promise_to_pay"),

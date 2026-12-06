@@ -1,17 +1,17 @@
-"""Due-date calendar: when each lender's instalments fall, how much, and what happened to them.
+"""Due-date calendar: when each lender's installments fall, how much, and what happened to them.
 
-Due date (the sheet has no instalment schedule, so it is ESTIMATED until the core system's schedule is connected):
-    the instalment falls on the START_DATE's day of the month (or the facility's own due_day when Nabd has one),
+Due date (the sheet has no installment schedule, so it is ESTIMATED until the core system's schedule is connected):
+    the installment falls on the START_DATE's day of the month (or the facility's own due_day when Nabd has one),
     every month after START_DATE up to MATURITY_DATE; capped at the month's last day.
-Amount: the facility's own instalment when known, else the amount owed / months left to MATURITY_DATE.
-Status of an instalment due on date D, read from the sheet's arrears on the report date (rep):
+Amount: the facility's own installment when known, else the amount owed / months left to MATURITY_DATE.
+Status of an installment due on date D, read from the sheet's arrears on the report date (rep):
     D > rep                                -> upcoming
     NUMBER_OF_DUEDAY > 0 and D >= rep - dpd -> collections (unpaid and past due: moved to the collection phase)
     dpd = 0, overdue amount > 0, D = the latest due date -> unpaid (fell due, still at 0 days)
     otherwise                              -> resolved (paid: nothing overdue from that date)
 Each new monthly sheet re-reads these, so the calendar fills with real outcomes over time.
-Only instalment loans that still owe (or are in arrears) are scheduled: paid-off loans have nothing left to fall due,
-and cards and overdrawn accounts have no fixed instalment. Past months therefore show today's borrowers only.
+Only installment loans that still owe (or are in arrears) are scheduled: paid-off loans have nothing left to fall due,
+and cards and overdrawn accounts have no fixed installment. Past months therefore show today's borrowers only.
 """
 import calendar
 from datetime import date, timedelta
@@ -27,10 +27,21 @@ def _months(a, b):
 
 
 def due_on(loan, y, m):
-    """The loan's instalment date in month (y, m), or None if no instalment falls in that month."""
+    """The loan's installment date in month (y, m), or None if no installment falls in that month."""
     day = min(loan["day"], calendar.monthrange(y, m)[1])
     d = date(y, m, day)
     return d if loan["start"] < d <= loan["end"] else None
+
+
+def next_due(loan, after):
+    """The loan's first installment date on or after `after` (ESTIMATED like the calendar), or None past maturity."""
+    y, m = after.year, after.month
+    for _ in range(2):
+        d = due_on(loan, y, m)
+        if d and d >= after:
+            return d
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return None
 
 
 def status(loan, d, rep):
@@ -52,13 +63,13 @@ def _latest_due(loan, rep):
 
 
 def loan(p, rep, parse):
-    """One facility row (products + score) -> the scheduling dict, or None when it has no instalment schedule."""
+    """One facility row (products + score) -> the scheduling dict, or None when it has no installment schedule."""
     start, end = parse(p["START_DATE"]), parse(p["MATURITY_DATE"])
     owed = -(p["JOD"] or 0)
     if p["SUB_TYPE"] in NO_SCHEDULE or not start or not end or end <= start:
         return None
     if owed <= 0 and not p["NUMBER_OF_DUEDAY"]:
-        return None  # paid off (JOD 0 on the report date): no instalments left to fall due
+        return None  # paid off (JOD 0 on the report date): no installments left to fall due
     left = max(1, _months(rep, end))
     inst = p["instalment"] or (owed / left if owed > 0 else 0)
     return {"CUSTOMER_NO": p["CUSTOMER_NO"], "name": p["CUSTOMER_NAME1"], "type": p["SUB_TYPE"], "start": start, "end": end,
@@ -83,7 +94,7 @@ def _add(agg, ln, st):
 
 
 def month(loans, y, m, rep):
-    """{day: aggregate} for every day of month (y, m) that has an instalment due, plus the month total."""
+    """{day: aggregate} for every day of month (y, m) that has an installment due, plus the month total."""
     days, total = {}, _blank()
     for ln in loans:
         d = due_on(ln, y, m)

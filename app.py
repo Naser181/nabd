@@ -47,12 +47,12 @@ digest.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "digest.json")
 HAS_LOGO = os.path.exists(os.path.join(BASE, "static", "brand", "mark.png"))  # the bank's symbol; else the CSS diamond
 
 OUTCOMES = list(scoring.STATUS_BY_OUTCOME)
-ACTIONS = ["Supportive call", "SMS reminder", "Due-date move discussed", "Card instalment plan discussed",
+ACTIONS = ["Supportive call", "SMS reminder", "Due-date move discussed", "Card installment plan discussed",
            "Rescheduling discussed", "Referred to team lead", "No action"]
 FEATURE_LABELS = {
     "salary_ratio": "Salary vs 3-month average", "salary_missing": "Salary missing",
     "salary_delay_days": "Days salary was late", "inflow_ratio": "Inflows vs 3-month average",
-    "balance_cover": "Lowest balance / instalments due", "lead_days": "Days paid before due date",
+    "balance_cover": "Lowest balance / installments due", "lead_days": "Days paid before due date",
     "lead_trend": "Change in days paid early", "partial_3m": "Partial payments (3 months)",
     "failed_debits_3m": "Failed direct debits (3 months)", "returned_cheques_3m": "Returned cheques (3 months)",
     "card_util": "Card utilization", "card_util_2m": "Card utilization (2-month average)",
@@ -84,7 +84,7 @@ app.config.update(SECRET_KEY=_secret_key(), SESSION_COOKIE_HTTPONLY=True, SESSIO
                   PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
                   MAX_CONTENT_LENGTH=200 * 1024 * 1024)  # the monthly Retail DATA sheet (~30 MB today); larger is refused
 QUICK_OUTCOMES = [  # one-click outcomes on the Alerts list: (button, contact outcome, class, tooltip)
-    ("Paid", "Paid - resolved", "q-paid", "The instalment is paid: resolved, and the alert is paused"),
+    ("Paid", "Paid - resolved", "q-paid", "The installment is paid: resolved, and the alert is paused"),
     ("Promised", "Reached - will pay on time", "", "Reached; the client will pay on time: keep monitoring"),
     ("Plan", "Reached - plan agreed", "", "Reached; an approved plan was agreed: alerts pause"),
     ("No answer", "No answer", "", "Not reached: follow up later"),
@@ -117,6 +117,19 @@ DEMO_TIP = "Demo number (070 is not issued in Jordan): replace with the core sys
 app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
                              FU_RESULTS=followups.RESULTS)
 app.jinja_env.filters["fromjson"] = lambda s: json.loads(s) if s else []
+# Product names as the bank wants them shown. Display only: the stored sheet and the model keep the original SUB_TYPE,
+# so the mapping can be undone. Applied to every page value and every CSV cell.
+SHOW_AS = {"Other Loans": "Credit Card Loans"}
+
+
+def shown(v):
+    if isinstance(v, str):
+        for old, new in SHOW_AS.items():
+            v = v.replace(old, new)
+    return v
+
+
+app.jinja_env.finalize = shown
 
 
 @app.teardown_appcontext
@@ -215,6 +228,13 @@ def _score_snapshot(con, bundle):
             c["p"], c["why"] = p, why
         c["codes"] |= set(codes)
         c["overdue"] += overdue
+    # Next installment per client (earliest over their loans), estimated like the Calendar: the sheet has no schedule.
+    rep_d, today, nxt = retail.parse_date(report) or date.today(), date.today(), {}
+    for p in con.execute("SELECT p.*, c.CUSTOMER_NAME1, NULL AS tier FROM products p JOIN customers c ON c.CUSTOMER_NO = p.CUSTOMER_NO"):
+        ln = duecal.loan(p, rep_d, retail.parse_date)
+        d = ln and duecal.next_due(ln, today)
+        if d and (p["CUSTOMER_NO"] not in nxt or d < nxt[p["CUSTOMER_NO"]][0]):
+            nxt[p["CUSTOMER_NO"]] = (d, ln["amount"])
     counts, rows, hist = {}, [], []
     for cid, c in per.items():
         res = scoring.decide(sorted(c["codes"]), s, c["p"]) if c["in_scope"] else \
@@ -223,7 +243,10 @@ def _score_snapshot(con, bundle):
         rows.append((cid, stamp, int(res["in_scope"]), res["probability"], res["p_rule"],
                      bundle["meta"]["winner"] if res["in_scope"] else None, res["tier"], prev.get(cid),
                      json.dumps(res["codes"]), res["scenario"],
-                     json.dumps(c["scen"]) if res["in_scope"] and c["scen"] else None, None, round(c["overdue"], 3) or None,
+                     json.dumps(c["scen"]) if res["in_scope"] and c["scen"] else None,
+                     # unpaid today (OVD1): no date, the overdue amount; others: the next estimated installment
+                     *((None, round(c["overdue"], 3) or None) if "OVD1" in res["codes"] or cid not in nxt
+                       else (nxt[cid][0].isoformat(), nxt[cid][1])),
                      json.dumps(c["why"]) if res["in_scope"] and c["why"] else None))
         hist.append((cid, stamp, res["probability"], res["tier"]))
     con.executemany(SCORE_UPSERT, rows)
@@ -305,8 +328,8 @@ def awn_user(con):
 def awn_candidates(con, s, window="tomorrow", today=None):
     """Customers Awn should act on: watched, payment due in the window, not paused, active file, not yet actioned.
 
-    An instalment unpaid on the report date (Retail DATA: next_due empty, next_amount > 0, signal OVD1) counts as due
-    today, in every window, with the report date as its instalment date. In live mode demo numbers are skipped."""
+    An installment unpaid on the report date (Retail DATA: next_due empty, next_amount > 0, signal OVD1) counts as due
+    today, in every window, with the report date as its installment date. In live mode demo numbers are skipped."""
     today = today or date.today()
     days = {int(s["awn_days_before"])} if window == "tomorrow" else set(range(0, 8))
     since = (datetime.now() - timedelta(days=30)).isoformat()
@@ -332,7 +355,7 @@ def awn_candidates(con, s, window="tomorrow", today=None):
         if (r["recent"] or 0) >= s["max_contacts_30d"] or (r["plan_at"] or "") >= plan_cut:
             continue  # contact limits and agreed plans are respected by Awn exactly as by staff
         if con.execute("SELECT 1 FROM action_log WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone():
-            continue  # already actioned for this instalment
+            continue  # already actioned for this installment
         if scoring.in_control(r["CUSTOMER_NO"], s):
             continue  # control group: no contact of any kind, so Nabd's real effect can be measured
         calls = scoring.TIERS.index(r["override_tier"] or r["tier"]) < int(s["awn_call_tiers"])
@@ -656,7 +679,7 @@ def _queue_rows(con, today, show, filt):
         rows = sorted((r for r in rows if r["new_p"] is not None and r["new_band"] in ("High", "Medium")),
                       key=lambda x: -x["new_p"])
     else:
-        wanted = {"call": ["High", "Medium"], "watch": ["Watch"], "all": scoring.TIERS}.get(show, ["High", "Medium"])
+        wanted = {"call": ["High", "Medium"], "high": ["High"], "watch": ["Watch"], "all": scoring.TIERS}.get(show, ["High", "Medium"])
         rows = [r for r in rows if r["tier"] in wanted]
     if show != "new":
         rows.sort(key=lambda x: (x["paused"], x["status"] != "Promise broken") + scoring.priority_key(x, today))
@@ -677,7 +700,7 @@ def queue():
 
 def _csv_cell(v):
     """Spreadsheet formula injection: a cell starting with = + - @, a tab or a CR is prefixed with a single quote."""
-    s = "" if v is None else str(v)
+    s = shown("" if v is None else str(v))
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 

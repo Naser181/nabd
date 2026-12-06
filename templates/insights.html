@@ -43,7 +43,7 @@
 <div class="tiles exec">
   <div class="tile t-high" tabindex="0" data-tip="High and Medium alerts, out of all customers Nabd watches."><b>{{ d.alerts }}</b><span>customers to help now, of {{ '{:,}'.format(d.watched) }} watched</span></div>
   <div class="tile" tabindex="0" data-tip="Each alerted customer's chance of missing a payment, added up: the misses to expect if nobody acts."><b>{{ '%.0f'|format(d.expected_act) }}</b><span>missed payments expected in 60 days if nothing is done</span></div>
-  <div class="tile" tabindex="0" data-tip="Total instalments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(d.at_risk_amount) }}</b><span>JOD of instalments due in 30 days from these customers</span></div>
+  <div class="tile" tabindex="0" data-tip="Total installments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(d.at_risk_amount) }}</b><span>JOD of installments due in 30 days from these customers</span></div>
   <div class="tile t-watch" tabindex="0" data-tip="On months the model never saw: the share of customers who went on to miss a payment that were in the riskiest 10%."><b>{{ '%.0f'|format((d.g10 or 0) * 100) }}%</b><span>of future missed payments found by calling the riskiest 10%</span></div>
 </div>
 
@@ -120,15 +120,15 @@
   {% set c = d.charts.weeks %}
   {% if not d.at_risk_amount %}
   <section class="card chart-card empty-chart">
-    <h2>Instalment timing lives in the Calendar</h2>
-    <p class="small muted">The data has no instalment due dates for alerted customers in the next 30 days. The Calendar estimates every instalment from START_DATE and shows, per day, month or year, how many were paid, are unpaid today or moved to collections.</p>
+    <h2>Installment timing lives in the Calendar</h2>
+    <p class="small muted">The data has no installment due dates for alerted customers in the next 30 days. The Calendar estimates every installment from START_DATE and shows, per day, month or year, how many were paid, are unpaid today or moved to collections.</p>
     <p><a href="{{ url_for('due_calendar') }}">Open the Calendar →</a></p>
   </section>
   {% else %}
   <section class="card chart-card">
     <h2>{{ '{:,.0f}'.format(d.at_risk_amount) }} JOD falls due from alerted customers in 30 days</h2>
-    <p class="small muted">Instalments due from High and Medium alerts, by week starting.</p>
-    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Instalments due from alerted customers by week">
+    <p class="small muted">Installments due from High and Medium alerts, by week starting.</p>
+    <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Installments due from alerted customers by week">
       {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab.replace(' JOD', '') }}</text>{% endfor %}
       {% for col in c.cols %}
       <g class="hit" tabindex="0" data-tip="Week of {{ col.label }}: {{ col.value }}">
@@ -138,7 +138,7 @@
         <text class="tick" x="{{ col.cx }}" y="{{ c.base + 20 }}" text-anchor="middle">{{ col.label }}</text>
       </g>{% endfor %}
     </svg></div>
-    {{ table_view("Instalments due by week", d.tables.weeks, "Week starting", "Due (JOD)") }}
+    {{ table_view("Installments due by week", d.tables.weeks, "Week starting", "Due (JOD)") }}
   </section>
   {% endif %}
 

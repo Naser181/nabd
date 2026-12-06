@@ -49,20 +49,29 @@
 <section class="hero exec-hero" aria-labelledby="exec-head">
   <div class="eyebrow">{{ t('Executive overview') }} · {{ t('Report date') }} <span dir="ltr">{{ bi.report or t('no monthly sheet yet') }}</span></div>
   <h1 id="exec-head" class="sr-only">{{ fmt(bi.head) }}</h1>
-  {# Two small donuts: share of watched clients to call, and share with an instalment unpaid today (with its JOD) #}
+  {# Four headline cards, each a share of the clients Nabd watches #}
   {% set W = [bi.watched, 1]|max %}
   <div class="hero-donuts">
-    {% for n, label, sub, tip, href in (
-        (bi.alerts, 'clients need a call before day 1', t('of') ~ ' ' ~ '{:,}'.format(bi.watched) ~ ' ' ~ t('watched clients'), 'High and Medium alerts, as a share of all clients Nabd watches', url_for('queue', tiers='call', **keep)),
-        (bi.unpaid, 'instalments unpaid today', '{:,.0f}'.format(bi.unpaid_amount) ~ ' JOD ' ~ t('unpaid on the report date'), 'Clients 0 days past due with an instalment unpaid on the report date, as a share of watched clients', url_for('queue', tiers='call', **keep))) %}
+    {% for n, big, label, sub, tip, href in (
+        (bi.call_week, '{:,}'.format(bi.call_week), 'clients need a call within 1 working week',
+         t('alerts unpaid today or due by') ~ ' ' ~ bi.week_end.strftime('%m/%d/%Y'),
+         'High and Medium alerts with an installment unpaid today or due within the next 5 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients', url_for('queue', tiers='call', **keep)),
+        (bi.high, '{:,}'.format(bi.high), 'high-risk clients',
+         t('Risk exposure') ~ ' ' ~ '{:,.0f}'.format(bi.high_exposure) ~ ' JOD ' ~ t('outstanding'),
+         'Clients the model rates High; risk exposure is their outstanding balance on every facility', url_for('queue', tiers='high', **keep)),
+        (bi.unpaid, '{:,}'.format(bi.unpaid), 'installments unpaid today', '{:,.0f}'.format(bi.unpaid_amount) ~ ' JOD ' ~ t('unpaid on the report date'),
+         'Clients 0 days past due with an installment unpaid on the report date, as a share of watched clients', url_for('queue', tiers='call', **keep)),
+        (bi.alerts, '%.1f%%'|format(bi.par * 100), 'portfolio at risk',
+         '{:,}'.format(bi.alerts) ~ ' ' ~ t('flagged of') ~ ' ' ~ '{:,}'.format(bi.watched) ~ ' ' ~ t('monitored clients'),
+         'Flagged clients (High + Medium) ÷ monitored clients', url_for('queue', tiers='call', **keep))) %}
     {% set share = n / W %}{% set arc = (share * 251.33)|round(2) %}
     <a class="donut-card" href="{{ href }}" data-tip="{{ t(tip) }}: {{ '%.1f'|format(share * 100) }}%">
-      <svg class="donut" viewBox="0 0 100 100" role="img" aria-label="{{ '{:,}'.format(n) }} {{ t(label) }} ({{ '%.0f'|format(share * 100) }}%)">
+      <svg class="donut" viewBox="0 0 100 100" role="img" aria-label="{{ big }} {{ t(label) }} ({{ '%.0f'|format(share * 100) }}%)">
         <circle class="donut-track" cx="50" cy="50" r="40"/>
         <circle class="donut-value" cx="50" cy="50" r="40" stroke-dasharray="{{ arc }} 251.33" transform="rotate(-90 50 50)"/>
         <text class="donut-pct" x="50" y="56" text-anchor="middle">{{ '%.0f'|format(share * 100) }}%</text>
       </svg>
-      <span class="donut-text"><b>{{ '{:,}'.format(n) }}</b><span>{{ t(label) }}</span><small>{{ sub }}</small></span>
+      <span class="donut-text"><b>{{ big }}</b><span>{{ t(label) }}</span><small>{{ sub }}</small></span>
     </a>
     {% endfor %}
   </div>
@@ -81,43 +90,18 @@
   {% endfor %}
 </section>
 
-<div class="grid exec-grid">
-  <section class="card notes-card" aria-labelledby="notes-title">
-    <h2 id="notes-title">{{ t('Key insights and risks') }}</h2>
-    {% set icon = {'risk': '▲', 'watch': '●', 'good': '✓', 'info': 'i'} %}{% set word = {'risk': 'Risk', 'watch': 'Watch', 'good': 'Good', 'info': 'Note'} %}
-    <ul class="notes">
-      {% for n in bi.notes %}<li tabindex="0" data-tip="{{ t('Computed from the numbers on this page') }}"><span class="sev sev-{{ n.sev }}"><span class="sev-icon" aria-hidden="true">{{ icon[n.sev] }}</span>{{ t(word[n.sev]) }}</span><span class="note-text">{{ fmt(n) }}</span></li>{% endfor %}
-    </ul>
-  </section>
-  <section class="card actions-card" aria-labelledby="act-title">
-    <h2 id="act-title">{{ t('Recommended actions') }}</h2>
-    <ol class="actions">
-      {% for a in bi.actions %}{% set ep, params = a.link %}
-      <li><span class="act-n" aria-hidden="true">{{ loop.index }}</span>
-        <div class="act-body"><b>{{ fmt((a.title, a.args)) }}</b><p class="small muted">{{ fmt((a.why, a.args)) }}</p></div>
-        <a class="button primary" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt((a.why, a.args)) }}">{{ t(a.button) }} <span aria-hidden="true">{{ arrow }}</span></a></li>
-      {% endfor %}
-    </ol>
-  </section>
-</div>
 
+{% if C.trend_late %}{# only once two or more monthly sheets give a real trend #}
 <section class="card chart-card" aria-labelledby="trend-title">
   <h2 id="trend-title">{{ t('Trend across monthly sheets') }}</h2>
-  {% if C.trend_late %}
   <p class="small muted">{{ t('Share of financed clients on each imported REPORT_DATE. Each panel has its own scale; hover a date for its value.') }}</p>
   <div class="multiples">
     <figure><figcaption>{{ t('Moved to collections (past due)') }}</figcaption>{{ line(C.trend_late, t('Moved to collections (past due)')) }}</figure>
     <figure><figcaption>{{ t('Unpaid on the report date (0 days)') }}</figcaption>{{ line(C.trend_unpaid, t('Unpaid on the report date (0 days)')) }}</figure>
   </div>
   {{ table_view(t('Trend across monthly sheets'), ['REPORT_DATE', 'Financed clients', 'Moved to collections (past due)', 'Unpaid on the report date (0 days)'], bi.tables.trend) }}
-  {% else %}
-  <div class="empty-state" role="note">
-    <span class="empty-icon" aria-hidden="true">↗</span>
-    <div><b>{{ t('First sheet: no trend yet') }}</b>
-      <p class="small muted">{{ t('After the next monthly Retail DATA upload this card shows, for every REPORT_DATE, the share of clients moved to collections and the share unpaid on the report date, and every KPI above shows its change.') }}</p></div>
-  </div>
-  {% endif %}
 </section>
+{% endif %}
 
 <div class="grid">
   <section class="card chart-card measure" aria-labelledby="br-title">
@@ -184,11 +168,11 @@
   <div class="tile" tabindex="0" data-tip="Customers with no overdue payment on any product. Nabd checks every one of them daily."><b>{{ '{:,}'.format(watched) }}</b><span>{{ t('Customers watched (nothing overdue)') }}</span></div>
   <div class="tile t-high" tabindex="0" data-tip="Customers at High or Medium risk: the ones to contact before their next payment."><b>{{ '{:,}'.format(alerts) }}</b><span>{{ t('Active alerts (High + Medium)') }}</span></div>
   {% if unpaid_n %}
-  <div class="tile t-high" tabindex="0" data-tip="Clients 0 days past due with an overdue amount on the sheet's REPORT_DATE: an instalment fell due and is unpaid. Call these first."><b>{{ '{:,}'.format(unpaid_n) }}</b><span>{{ t('Instalments unpaid on REPORT_DATE (0 days)') }}</span></div>
+  <div class="tile t-high" tabindex="0" data-tip="Clients 0 days past due with an overdue amount on the sheet's REPORT_DATE: an installment fell due and is unpaid. Call these first."><b>{{ '{:,}'.format(unpaid_n) }}</b><span>{{ t('Installments unpaid on REPORT_DATE (0 days)') }}</span></div>
   <div class="tile" tabindex="0" data-tip="OVERDUE_PRINCIPAL_LCY + OVERDUE_INT_COMM_LCY for those clients: the money at stake before it becomes 1 day late."><b>{{ '{:,.0f}'.format(unpaid_amount) }}</b><span>{{ t('JOD unpaid on REPORT_DATE') }}</span></div>
   {% else %}
   <div class="tile t-high" tabindex="0" data-tip="Unresolved alerts whose next payment is due within the urgent window (Settings, default 10 days). Work these first."><b>{{ urgent_count }}</b><span>{{ t('Due within the urgent window') }}</span></div>
-  <div class="tile" tabindex="0" data-tip="Total instalments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(at_risk) }}</b><span>{{ t('JOD due in 30 days from alerted customers') }}</span></div>
+  <div class="tile" tabindex="0" data-tip="Total installments due in the next 30 days from High and Medium alerts: the money at stake if they slip."><b>{{ '{:,.0f}'.format(at_risk) }}</b><span>{{ t('JOD due in 30 days from alerted customers') }}</span></div>
   {% endif %}
   <a class="tile t-medium" href="{{ url_for('followups_page') }}" data-tip="{{ t('Open follow-ups due today or overdue: promises to check, call-backs, plan checks and escalations') }}"><b>{{ fu.due_today + fu.overdue }}</b><span>{{ t('Follow-ups due today') }}{% if fu.overdue %} ({{ fu.overdue }} {{ t('overdue') }}){% endif %}</span></a>
   <div class="tile muted-tile" tabindex="0" data-tip="Customers with a payment already overdue. Standard collections handles them, not Nabd."><b>{{ '{:,}'.format(late) }}</b><span>{{ t('Already late: in standard collections') }}</span></div>

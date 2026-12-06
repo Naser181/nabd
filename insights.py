@@ -202,7 +202,7 @@ def build(con, alerts, meta, settings, today=None, scope=("", ())):
     # 3. Funnel from watched to plan agreed.
     funnel = [("Customers watched", watched), ("Showing a change", signalled), ("Alerts (High + Medium)", len(act)),
               ("Due within the urgent window", len(urgent)), ("Contacted", len(contacted)), ("Plan agreed", len(plans))]
-    # 4. Instalments due from alerted customers, by week.
+    # 4. Installments due from alerted customers, by week.
     weeks = []
     for w in range(5):
         lo, hi = w * 7, w * 7 + 6
@@ -249,10 +249,10 @@ def build(con, alerts, meta, settings, today=None, scope=("", ())):
                   "Payments bouncing": "Returned cheques and failed debits need same-week contact; "
                                        "they are the clearest early sign.",
                   "Tight monthly budget": "Due-date moves and reminders are the cheapest fix for budget-timing risk.",
-                  "Card under pressure": "Card instalment plans are the main lever for card risk.",
+                  "Card under pressure": "Card installment plans are the main lever for card risk.",
                   "Income reduced": "Rescheduling capacity with credit approval will be needed.",
                   "Borrowing elsewhere": "Over-indebtedness reviews need team-lead time.",
-                  "Instalment unpaid today": "A same-day call before the first day of lateness is the cheapest cure.",
+                  "Installment unpaid today": "A same-day call before the first day of lateness is the cheapest cure.",
                   "Repayment behind schedule": "Watch-list and past-maturity clients need a team-lead plan."}
         conclusions.append(f"{lead_text} ({top_driver[1]} of {len(act)} alerts{'' if len(leaders) == 1 else ' each'}). "
                            + " ".join(advice[x] for x in leaders if x in advice))
@@ -265,17 +265,17 @@ def build(con, alerts, meta, settings, today=None, scope=("", ())):
         conclusions.append(f"The share of customers missing a payment is {direction}: {recent:.1%} a month over the "
                            f"last 3 months against {older:.1%} at the start of the period.")
     unpaid = [r for r in act if r["next_due"] is None and r["next_amount"]]
-    if unpaid:  # Retail DATA sheet: no instalment dates, but amounts that fell due and are unpaid at 0 days
-        conclusions.append(f"{len(unpaid):,} clients have an instalment unpaid on the report date, "
+    if unpaid:  # Retail DATA sheet: no installment dates, but amounts that fell due and are unpaid at 0 days
+        conclusions.append(f"{len(unpaid):,} clients have an installment unpaid on the report date, "
                            f"{jod(sum(r['next_amount'] for r in unpaid))} in all, still at 0 days past due: call them first.")
     else:
         conclusions.append(f"{len(urgent)} alerts fall due within {settings['urgent_days']:.0f} days and "
-                           f"{jod(at_risk_amount)} of instalments from alerted customers is due in the next 30 days.")
+                           f"{jod(at_risk_amount)} of installments from alerted customers is due in the next 30 days.")
 
     decisions = [
         ("Approve the pilot", "Collector capacity, start date and a control group so the saving can be proven."),
         ("Load the bank's history", "Retrain on 24+ months of real data before any customer is contacted from Nabd."),
-        ("Confirm the support options", "Which due-date moves and instalment plans collectors may offer without approval."),
+        ("Confirm the support options", "Which due-date moves and installment plans collectors may offer without approval."),
         ("Decide on Jev", "Keep the outside check off real data until privacy and CBJ approval."),
         ("Name the owners", "Model owner, independent validation and the approving committee."),
     ]
@@ -392,6 +392,16 @@ def _act(title, why, button, target, **args):
     return {"title": title, "why": why, "button": button, "link": target, "args": args}
 
 
+def working_week_end(today):
+    """The 5th working day from today, today included (Jordan: Sunday to Thursday; Friday and Saturday off)."""
+    d, n = today, 0
+    while True:
+        n += d.weekday() not in (4, 5)
+        if n == 5:
+            return d
+        d += timedelta(days=1)
+
+
 def executive(con, rows, s, fu, where="", args=(), keep=None):
     """The executive Dashboard: headline, KPIs with their change vs the previous sheet, trend, where the risk is,
     product mix, outcome funnel, risk mix, key insights and recommended actions.
@@ -405,6 +415,9 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     unpaid = [r for r in rows if r["next_due"] is None and r["next_amount"]]  # Retail DATA: OVD1, due and unpaid at 0 days
     unpaid_amt = sum(r["next_amount"] for r in unpaid)
     urgent = [r for r in alerts if r["urgent"] and r["status"] not in ("Plan agreed", "Monitoring", "Resolved")]
+    week_end = working_week_end(date.today())  # alerts unpaid today or with an installment due by then
+    call_week = [r for r in alerts if (r["next_due"] is None and r["next_amount"]) or (r["next_due"] and r["next_due"] <= week_end)]
+    high = [r for r in rows if r["tier"] == "High"]
     watched = len(rows)
     rate_all = len(alerts) / watched if watched else 0
 
@@ -497,7 +510,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
                  {"jod": _num(exposure)}),
          "change": _change(exposure, exp_prev, False, jodf), "link": link("insights_page")},
         {"key": "unpaid", "label": "Unpaid today", "value": _num(len(unpaid)), "unit": "", "accent": "high",
-         "tip": ("Instalments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar "
+         "tip": ("Installments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar "
                  "on that day.", {"jod": _num(unpaid_amt)}),
          "change": _change(len(unpaid), prev and prev["unpaid"], False, _num),
          "link": link("due_calendar", view="day", y=rep.year, m=rep.month, d=rep.day) if rep else link("queue", tiers="call")},
@@ -559,7 +572,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     # Key insights: computed sentences, each with a severity (an icon and a word, never colour alone).
     notes = []
     if unpaid:
-        notes.append(_say("risk", "{n} clients have an instalment unpaid on the report date ({jod} JOD) and are still at "
+        notes.append(_say("risk", "{n} clients have an installment unpaid on the report date ({jod} JOD) and are still at "
                                   "0 days past due.", n=_num(len(unpaid)), jod=_num(unpaid_amt)))
     if prev:
         a_, b_ = prev["late"] / prev["clients"], latest["late"] / latest["clients"]
@@ -619,7 +632,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
                      "them and the measured effect.", "Open Insights", link("insights_page")))
 
     if alerts and unpaid:
-        head = _say("", "{a} clients need a call before day 1; {u} instalments are unpaid today.", a=_num(len(alerts)), u=_num(len(unpaid)))
+        head = _say("", "{a} clients need a call within 1 working week; {u} installments are unpaid today.", a=_num(len(call_week)), u=_num(len(unpaid)))
     elif alerts:
         head = _say("", "{a} clients need a call before their next payment; {u} fall due within {d} days.",
                     a=_num(len(alerts)), u=_num(len(urgent)), d=f"{s['urgent_days']:.0f}")
@@ -628,4 +641,6 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     return {"head": head, "report": latest["report"] if latest else None, "prev_report": prev["report"] if prev else None,
             "sheets": len(sheets), "kpis": kpis, "notes": notes[:5], "actions": acts[:3], "charts": charts, "tables": tables,
             "watched": watched, "alerts": len(alerts), "unpaid": len(unpaid), "unpaid_amount": unpaid_amt,
-            "exposure": exposure, "late": late, "moved": moved, "funnel": funnel}
+            "exposure": exposure, "late": late, "moved": moved, "funnel": funnel,
+            "call_week": len(call_week), "week_end": week_end, "high": len(high),
+            "high_exposure": sum(r["balance"] or 0 for r in high), "par": rate_all}
