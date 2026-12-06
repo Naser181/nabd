@@ -403,6 +403,33 @@ def _log_action(con, r, channel, status, trigger, res, outcome, next_step, solut
                  json.dumps(res.get("transcript") or []), res.get("ref"), res.get("mode", awn.mode()))).lastrowid
 
 
+def _sent_to_branch(con, action_id, wf, user_id):
+    """A call that needs a person: the call record points to the branch task in Appian, and the branch task replaces
+    the old "a colleague calls back today" hand-off, so nobody gets two tasks for one client."""
+    branch = con.execute("SELECT BRANCH_NAME FROM customers WHERE CUSTOMER_NO = ?", (wf["CUSTOMER_NO"],)).fetchone()
+    con.execute("UPDATE action_log SET status = 'Sent to branch', next_step = ? WHERE id = ?",
+                (f"Branch task {wf['task_ref']} sent to {(branch and branch[0]) or 'branch ' + str(wf['branch_code'] or '?')} "
+                 f"in Appian; resolve by {show_date(wf['sla_deadline'])} (2 working days)", action_id))
+    con.execute("UPDATE followups SET status = 'closed', result = 'superseded', closed_at = ?, closed_by = ?, "
+                "note = 'Replaced by the branch task in Appian' WHERE status = 'open' AND kind = 'awn_handoff' "
+                "AND source_type = 'action' AND source_id = ?", (now(), user_id, action_id))
+
+
+def handoffs_to_branch(con, today=None):
+    """Awn hand-offs still open from before the workflow (a colleague was to call back): each becomes a branch task in
+    Appian. Run by the daily job; safe to repeat. Returns how many moved."""
+    moved, aid = 0, awn_user(con)
+    for f in con.execute("""SELECT f.CUSTOMER_NO, a.id AS action_id, a.due_date, a.amount, a.ref, c.BRANCH_CODE
+                            FROM followups f JOIN action_log a ON a.id = f.source_id JOIN customers c ON c.CUSTOMER_NO = f.CUSTOMER_NO
+                            WHERE f.status = 'open' AND f.kind = 'awn_handoff' AND f.source_type = 'action'""").fetchall():
+        wf = workflow.start(con, f["CUSTOMER_NO"], f["due_date"], f["amount"], f["BRANCH_CODE"], f["ref"])
+        if wf:  # an installment that already has a workflow keeps it
+            wf = workflow.on_call(con, wf, "transferred", today=today)
+            _sent_to_branch(con, f["action_id"], wf, aid)
+            moved += 1
+    return moved
+
+
 def run_awn(con, window="tomorrow", today=None):
     """One Awn pass: call the clients due in the window (7 working days ahead on the daily run), text the ones who do not
     answer, hand the rest to their branch (Appian). Each call opens a workflow (workflow.py). Returns counts by action."""
@@ -449,7 +476,10 @@ def run_awn(con, window="tomorrow", today=None):
                 sms_ref = res["ref"]
                 bump("sms")
             if wf:  # the workflow moves on: paid, waiting for the due date, or a branch task in Appian
-                bump(workflow.on_call(con, wf, outcome, send_sms=lambda: sms_ref)["state"].lower())
+                wf = workflow.on_call(con, wf, outcome, send_sms=lambda: sms_ref)
+                if wf["state"] == "BRANCH_TASK":
+                    _sent_to_branch(con, act, wf, aid)
+                bump(wf["state"].lower())
         except RuntimeError as e:  # Awn unreachable: log it, keep going with the next customer
             _log_action(con, r, "call", "Failed", trigger, {"mode": awn.mode()}, "failed", "Retry or call manually",
                         solution=str(e)[:300])
@@ -1284,7 +1314,7 @@ def _awn_context(con, where, args):
              "sms": n(lambda r: r["channel"] == "sms"), "awaiting": n(lambda r: r["status"] == "Awaiting human"),
              "handled": n(lambda r: r["status"] == "Handled"), "failed": n(lambda r: r["status"] == "Failed")}
     filters = {"calls": lambda r: r["channel"] == "call", "sms": lambda r: r["channel"] == "sms",
-               "human": lambda r: r["status"] in ("Awaiting human", "Handled"), "awaiting": lambda r: r["status"] == "Awaiting human"}
+               "human": lambda r: r["status"] in ("Awaiting human", "Handled", "Sent to branch"), "awaiting": lambda r: r["status"] == "Awaiting human"}
     if show in filters:
         rows = [r for r in rows if filters[show](r)]
     s = load_settings(con)
@@ -1760,12 +1790,13 @@ def workflow_resolve(wid):
 def run_workflow(con, today=None):
     """The daily job, in order: flag overdue branch tasks, settle installments whose due date has come, then start
     today's calls (installments due in 7 working days)."""
+    moved = handoffs_to_branch(con, today)
     overdue = workflow.sla_monitor(con, today)
     settled = workflow.evaluate_due(con, today)
     con.commit()
     # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
     calls = run_awn(con, "tomorrow", today) if workflow.is_working_day(today or date.today()) else "not a working day"
-    summary = {"branch_overdue": overdue, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
+    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
     audit(con, "workflow run", json.dumps(summary), user_id=0)
     con.commit()
     return summary

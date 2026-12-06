@@ -193,7 +193,7 @@ AR = {
     "Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
     "Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.": "لا يمكن لإدارة مخاطر الائتمان تسجيل المكالمات؛ ينشئ المحصلون وقادة الفرق مهام المتابعة من قائمة التنبيهات.",
     "Open my call list": "فتح قائمة اتصالاتي",
-    "Branch tasks (Appian)": "مهام الفروع (Appian)", "Deadline (2 working days)": "المهلة (يوما عمل)",
+    "Branch tasks (Appian)": "مهام الفروع (Appian)", "Branch tasks": "مهام الفروع", "Deadline (2 working days)": "المهلة (يوما عمل)",
     "Clients Awn handed to their branch: 2 working days to resolve in Appian": "عملاء حوّلهم عون إلى فروعهم: يوما عمل للحل في Appian",
     "When a client asks for a person, agrees a plan or declines on Awn's call, Nabd sends a task to the client's branch in Appian. The branch has 2 working days to resolve it: reschedule, change the due date, postpone, a grace period of up to 15 days, or paid; otherwise it closes as not paid.":
         "عندما يطلب العميل التحدث إلى موظف، أو يتفق على خطة، أو يرفض خلال مكالمة عون، يرسل نبض مهمة إلى فرع العميل في Appian. للفرع يوما عمل لحلها: إعادة جدولة، أو تغيير تاريخ الاستحقاق، أو تأجيل، أو فترة سماح حتى 15 يومًا، أو دفع؛ وإلا تُغلق كغير مدفوعة.",

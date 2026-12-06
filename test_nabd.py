@@ -970,19 +970,28 @@ counts = _app.run_awn(con)
 awn.place_call = real_call
 called = [r for r in cands if (r["override_tier"] or r["tier"]) in ("High", "Medium")]                  # Awn calls these
 assert counts.get("transferred") == counts.get("branch_task") == len(called), (counts, len(called))
-for r in called:
-    assert ("awn_handoff", day(0)) in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
+for r in called:                                                                            # the branch task replaces the call-back
+    assert ("awn_handoff", day(0)) not in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
 assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= sum(r["unpaid"] for r in cands)
 assert all(con.execute("SELECT state FROM workflows WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone()[0]
            == "BRANCH_TASK" for r in called)                                               # transferred -> the branch, in Appian
+_rows = con.execute("SELECT a.status, a.next_step, w.task_ref FROM action_log a JOIN workflows w ON w.call_ref = a.ref AND w.CUSTOMER_NO = a.CUSTOMER_NO "
+                    "WHERE a.channel = 'call' AND a.outcome = 'transferred' AND a.due_date = '2026-01-31'").fetchall()
+assert _rows and all(st == "Sent to branch" and ref in nxt and "in Appian; resolve by" in nxt for st, nxt, ref in _rows), [tuple(x) for x in _rows[:2]]
 assert not _app.awn_candidates(con, st)                                                     # actioned: not twice for this installment
-h1, h2 = called[0]["CUSTOMER_NO"], called[-1]["CUSTOMER_NO"]
-a1 = con.execute("SELECT source_id FROM followups WHERE CUSTOMER_NO = ? AND kind = 'awn_handoff'", (h1,)).fetchone()[0]
-lead.post(f"/actions/{a1}/handled", data={"csrf": ltok, "outcome": "Reached - will pay on time", "note": "Called back"})
-assert con.execute("SELECT result FROM followups WHERE source_id = ? AND kind = 'awn_handoff'", (a1,)).fetchone()[0] == "done"
-close(lead, ltok, fid(h2, "awn_handoff"), "done")
-assert con.execute("SELECT a.status FROM action_log a JOIN followups f ON f.source_id = a.id WHERE f.CUSTOMER_NO = ? AND f.kind = 'awn_handoff'",
-                   (h2,)).fetchone()[0] == "Handled"                                         # the Awn log follows
+h1 = called[0]["CUSTOMER_NO"]                                                               # the call-back is replaced
+a1, res1 = con.execute("SELECT source_id, result FROM followups WHERE CUSTOMER_NO = ? AND kind = 'awn_handoff'", (h1,)).fetchone()
+assert res1 == "superseded" and con.execute("SELECT status FROM action_log WHERE id = ?", (a1,)).fetchone()[0] == "Sent to branch"
+assert lead.post(f"/actions/{a1}/handled", data={"csrf": ltok, "outcome": "Reached - will pay on time"}).status_code == 404
+# An older hand-off still open (before the workflow): the daily job moves it to a branch task in Appian.
+con.execute("DELETE FROM workflows WHERE CUSTOMER_NO = ?", (h1,))
+con.execute("UPDATE followups SET status = 'open', result = NULL WHERE source_id = ? AND kind = 'awn_handoff'", (a1,))
+con.execute("UPDATE action_log SET status = 'Awaiting human', next_step = 'A colleague calls the customer back today' WHERE id = ?", (a1,))
+con.commit()
+assert _app.handoffs_to_branch(con) == 1 and _app.handoffs_to_branch(con) == 0                  # once
+assert con.execute("SELECT state FROM workflows WHERE CUSTOMER_NO = ?", (h1,)).fetchone()[0] == "BRANCH_TASK"
+assert "in Appian" in con.execute("SELECT next_step FROM action_log WHERE id = ?", (a1,)).fetchone()[0]
+con.commit()
 # Arabic labels on the Follow-up tab.
 lead.get("/lang/ar?next=/followups")
 page = lead.get("/followups").get_data(as_text=True)
