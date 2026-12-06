@@ -1023,4 +1023,17 @@ assert "AI explanation" in page and "AI review" in page and "signed in to Nabd."
 assert r31.get("/settings?tab=audit&ai=unusual").status_code == 200
 assert client_for("lead1")[0].get("/settings?tab=audit").status_code == 403
 
+# 32. Follow-up with nothing created yet: explain why and offer the next step (not an empty list of zeros).
+con.execute("DELETE FROM followups"); con.commit()
+r32, rtok32 = client_for("risk1")
+page = r32.get("/followups").get_data(as_text=True)
+assert "No follow-ups yet on this data" in page and 'name="next" value="followups"' in page and "Credit risk cannot log calls" in page
+cpage = client_for("collector1")[0].get("/followups").get_data(as_text=True)
+assert "Open my call list" in cpage and 'name="next" value="followups"' not in cpage      # collectors: to Alerts, no Awn
+resp = r32.post("/actions/run", data={"csrf": rtok32, "window": "week", "next": "followups"})
+assert resp.status_code == 302 and resp.headers["Location"].endswith("/followups?tab=today"), resp.headers["Location"]
+if con.execute("SELECT COUNT(*) FROM followups").fetchone()[0]:                         # Awn found clients: empty state gone
+    assert "No follow-ups yet on this data" not in r32.get("/followups").get_data(as_text=True)
+assert r32.post("/actions/run", data={"csrf": rtok32}).headers["Location"].endswith("tab=awn")  # Awn tab button unchanged
+
 print("All Nabd checks passed.")

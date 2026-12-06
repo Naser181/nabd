@@ -1248,8 +1248,16 @@ def followups_page():
     tab = request.args.get("tab") if request.args.get("tab") in FU_TABS else "today"
     where, args = _cust_where(_filters(con))
     ctx = _awn_context(con, where, args) if tab == "awn" else {"rows": _followup_rows(con, tab, where, args, today)}
+    # Nothing has ever created a task (no call outcome logged, Awn not run on this data): explain why and offer the
+    # next step, instead of an empty list of zeros.
+    started = con.execute("SELECT 1 FROM followups LIMIT 1").fetchone() is not None
+    last_awn = con.execute("SELECT at, detail FROM audit WHERE action = 'Awn run' ORDER BY id DESC LIMIT 1").fetchone()
+    own = " AND c.assigned_to = ?" if g.user["role"] == "collector" else ""
+    to_call = con.execute("SELECT COUNT(*) FROM scores sc JOIN customers c ON c.CUSTOMER_NO = sc.CUSTOMER_NO WHERE sc.in_scope = 1 "
+                          "AND COALESCE(sc.override_tier, sc.tier) IN ('High', 'Medium')" + own,
+                          (g.user["id"],) if own else ()).fetchone()[0]
     return render_template("followups.html", tab=tab, today=today.isoformat(), fu=followups.stats(con, where, args, today),
-                           **ctx)
+                           started=started, last_awn=last_awn, to_call=to_call, awn_mode=awn.mode(), **ctx)
 
 
 FU_CSV = ["CUSTOMER_NO", "CUSTOMER_NAME1", "BRANCH_NAME", "RM_DESC", "Task", "What to do", "Due date", "Status", "Result",
@@ -1314,9 +1322,11 @@ def actions_run():
     con = db()
     window = "week" if request.form.get("window") == "week" else "tomorrow"
     counts = run_awn(con, window)
+    made = con.execute("SELECT COUNT(*) FROM followups WHERE status = 'open'").fetchone()[0]
     flash(f"Awn ({awn.mode()}) finished: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items())
-                                              or "no customers to contact in this window") + ".")
-    return redirect(url_for("followups_page", tab="awn"))
+                                              or "no customers to contact in this window") + f". Open follow-ups: {made:,}.")
+    # From the Follow-up empty state: land on the tasks it just created
+    return redirect(url_for("followups_page", tab="today" if request.form.get("next") == "followups" else "awn"))
 
 
 @app.post("/actions/<int:aid>/handled")
