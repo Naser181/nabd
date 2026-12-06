@@ -1763,7 +1763,8 @@ def run_workflow(con, today=None):
     overdue = workflow.sla_monitor(con, today)
     settled = workflow.evaluate_due(con, today)
     con.commit()
-    calls = run_awn(con, "tomorrow", today)
+    # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
+    calls = run_awn(con, "tomorrow", today) if workflow.is_working_day(today or date.today()) else "not a working day"
     summary = {"branch_overdue": overdue, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
     audit(con, "workflow run", json.dumps(summary), user_id=0)
     con.commit()

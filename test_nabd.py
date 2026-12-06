@@ -1194,5 +1194,8 @@ page = client_for("lead1")[0].get("/followups?tab=branch").get_data(as_text=True
 assert "Branch tasks (Appian)" in page and "Deadline (2 working days)" in page
 assert "Nabd risk analysis: payment commitment" in client_for("risk1")[0].get("/insights").get_data(as_text=True)
 wcon.execute("DELETE FROM workflows"); wcon.commit()
+assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a working day"                # Friday: no calls
+_hol = {_d(2026, 12, 14)}                                                                          # windows chain over a holiday
+assert W.due_window(_d(2026, 12, 10), _hol)[1] == W.due_window(_d(2026, 12, 13), _hol)[0] and W.due_window(_d(2026, 12, 13), _hol)[1] == W.due_window(_d(2026, 12, 15), _hol)[0]
 
 print("All Nabd checks passed.")
