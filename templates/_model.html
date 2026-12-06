@@ -85,6 +85,7 @@
       </tbody>
     </table>
     {% if user.role == 'risk' %}<form method="post" action="{{ url_for('model_train') }}" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ t('Retrain now') }}</button></form>{% endif %}
+    <p class="small muted">{{ t('Retrains automatically every day at 12:00 AM and re-scores every client (Windows Task Scheduler: Nabd nightly retrain). Use Retrain now only when you cannot wait for tonight.') }}</p>
   </section>
 </div>
 {% endif %}
