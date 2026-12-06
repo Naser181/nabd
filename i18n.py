@@ -192,7 +192,7 @@ AR = {
     "Awn last ran on": "آخر تشغيل لعون في", "Awn has not run yet.": "لم يعمل عون بعد.",
     "Awn calls the clients whose instalment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
     "Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.": "لا يمكن لإدارة مخاطر الائتمان تسجيل المكالمات؛ ينشئ المحصلون وقادة الفرق مهام المتابعة من قائمة التنبيهات.",
-    "Open my call list": "فتح قائمة اتصالاتي",
+    "Open my call list": "فتح قائمة اتصالاتي", "Retraining… under a minute": "جارٍ إعادة التدريب… أقل من دقيقة",
     "Retrains automatically every day at 12:00 AM and re-scores every client (Windows Task Scheduler: Nabd nightly retrain). Use Retrain now only when you cannot wait for tonight.": "يُعاد التدريب تلقائياً كل يوم الساعة 12:00 منتصف الليل ويُعاد تقييم جميع العملاء (مجدول مهام Windows: Nabd nightly retrain). استخدم إعادة التدريب الآن فقط إذا لم تستطع الانتظار حتى الليلة.",
     "Close the follow-up for": "إغلاق مهمة المتابعة للعميل", "Note (optional)": "ملاحظة (اختيارية)",
     "Promise to pay": "وعد بالسداد", "Check that the promised payment arrived": "التحقق من ورود الدفعة الموعود بها",

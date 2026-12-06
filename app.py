@@ -40,6 +40,7 @@ os.makedirs(INSTANCE, exist_ok=True)
 DB_PATH = os.environ.get("NABD_DB", os.path.join(INSTANCE, "nabd.db"))
 MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "model.joblib")
 RETAIL_MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "retail_model.joblib")
+TRAIN_LOCK = threading.Lock()  # one Retrain now at a time in this server
 evalagent.KEY_FILE = os.path.join(os.path.dirname(DB_PATH), "jev_key")
 awn.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "awn.json")
 digest.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "digest.json")
@@ -97,9 +98,12 @@ app.jinja_env.globals.update(QUICK_OUTCOMES=QUICK_OUTCOMES, TIERS_ORDER=scoring.
 # ---------- database ----------
 
 def connect(path=DB_PATH):
-    con = sqlite3.connect(path)
+    # A retrain or monthly import holds the write lock for ~15-40 s: other writers wait (not "database is locked"),
+    # and WAL lets every page keep reading meanwhile.
+    con = sqlite3.connect(path, timeout=120)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA journal_mode = WAL")
     return con
 
 
@@ -202,8 +206,10 @@ def _score_snapshot(con, bundle):
     prev = {r["CUSTOMER_NO"]: (r["tier"] or "Already late") if r["report_date"] != report else r["prev_tier"]
             for r in con.execute("SELECT CUSTOMER_NO, tier, prev_tier, report_date FROM scores")}
     per = {}  # one facility per client in today's sheet; with several, the riskiest decides
-    for cid, in_scope, p, codes, overdue, why in retail.score_portfolio(con, bundle, explain_from=s["tier_watch"]):
-        c = per.setdefault(cid, {"in_scope": True, "p": None, "codes": set(), "overdue": 0.0, "why": []})
+    for cid, in_scope, p, codes, overdue, why, scen in retail.score_portfolio(con, bundle, explain_from=s["tier_watch"]):
+        c = per.setdefault(cid, {"in_scope": True, "p": None, "codes": set(), "overdue": 0.0, "why": [], "scen": {}})
+        for k, v in scen.items():  # several facilities: the highest chance per scenario
+            c["scen"][k] = max(v, c["scen"].get(k, 0.0))
         c["in_scope"] &= in_scope
         if p is not None and (c["p"] is None or p > c["p"]):
             c["p"], c["why"] = p, why
@@ -216,7 +222,8 @@ def _score_snapshot(con, bundle):
         counts[res["tier"] or "Already late"] = counts.get(res["tier"] or "Already late", 0) + 1
         rows.append((cid, stamp, int(res["in_scope"]), res["probability"], res["p_rule"],
                      bundle["meta"]["winner"] if res["in_scope"] else None, res["tier"], prev.get(cid),
-                     json.dumps(res["codes"]), res["scenario"], None, None, round(c["overdue"], 3) or None,
+                     json.dumps(res["codes"]), res["scenario"],
+                     json.dumps(c["scen"]) if res["in_scope"] and c["scen"] else None, None, round(c["overdue"], 3) or None,
                      json.dumps(c["why"]) if res["in_scope"] and c["why"] else None))
         hist.append((cid, stamp, res["probability"], res["tier"]))
     con.executemany(SCORE_UPSERT, rows)
@@ -1054,13 +1061,23 @@ def model_page():
 @app.post("/model/train")
 @login_required("risk")
 def model_train():
-    con = db()
+    if not TRAIN_LOCK.acquire(blocking=False):  # a second press, or another tab, while a retrain runs
+        flash("A retrain is already running. Wait for it to finish, then reload this page.")
+        return redirect(url_for("settings", tab="model"))
+    con, t0 = db(), datetime.now()
     try:
         meta, counts = run_training(con)
-        flash(f"Trained. Winner: {meta['winner']} (out-of-time AUC {meta['deployed_oot']['auc']:.3f}). Re-scored.")
-    except ValueError as e:
-        flash(str(e))
-    con.commit()
+        con.commit()
+        order = ["High", "Medium", "Watch", "Low", "Already late"]
+        flash(f"Retrained at {t0:%H:%M} in {(datetime.now() - t0).total_seconds():.0f} s. Winner: {meta['winner']} "
+              f"(out-of-time AUC {meta['deployed_oot']['auc']:.3f}). Re-scored {sum(counts.values()):,} clients: "
+              + ", ".join(f"{counts[k]:,} {k}" for k in order if k in counts) + ".")
+    except Exception as e:  # never a 500 page: say what failed; the previous model stays deployed
+        con.rollback()
+        app.logger.exception("Retrain failed")
+        flash(f"Retrain failed, the previous model is still in use: {e}")
+    finally:
+        TRAIN_LOCK.release()
     return redirect(url_for("settings", tab="model"))
 
 

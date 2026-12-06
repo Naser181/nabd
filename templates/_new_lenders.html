@@ -68,24 +68,6 @@
   </section>
 </div>
 
-<section class="card readiness" aria-labelledby="ready-title">
-  <h2 id="ready-title">Ready to act on?</h2>
-  <p class="small muted">What has been checked before these scores guide decisions, and what is still open.</p>
-  <ol class="gates">
-    {% for status, title, detail in nl.gates %}
-    <li class="gate g-{{ status }}" tabindex="0" data-tip="{{ {'pass': 'Checked and passed', 'caution': 'Known limit: read the scores with this in mind', 'pending': 'Still to do'}[status] }}">
-      <span class="gate-icon" aria-hidden="true">{{ {'pass': '✓', 'caution': '!', 'pending': '…'}[status] }}</span>
-      <b>{{ title }}</b><span class="small muted">{{ detail }}</span>
-      <span class="sr-only">{{ {'pass': 'Passed', 'caution': 'Caution', 'pending': 'Pending'}[status] }}</span>
-    </li>
-    {% endfor %}
-    <li class="gate g-goal" tabindex="0" data-tip="Unlocks once validation and model-risk sign-off are done">
-      <span class="gate-icon" aria-hidden="true">→</span>
-      <b>Use for credit decisions</b><span class="small muted">{% if nl.gates|selectattr(0, 'equalto', 'pending')|list %}Today: use the scores to prioritise welcome calls and monitoring only{% else %}Ready{% endif %}</span>
-    </li>
-  </ol>
-</section>
-
 <div class="grid charts">
   {% set c = nl.chart %}
   <section class="card chart-card">

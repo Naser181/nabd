@@ -400,6 +400,33 @@ def watched(con, report=None):
     return report, rep, out
 
 
+# Scenarios the single sheet can show (the others need monthly account behaviour: salary, card, cheques...).
+# A model per scenario learns which clients look like those showing it today; inputs that would give the answer
+# away are hidden from it (start, tenor and maturity dates tell MAT1 "past maturity" directly).
+SCENARIO_SIGNS = {"unpaid": {"OVD1"}, "schedule": {"MAT1", "WCH1"}}
+SCENARIO_HIDE = {"schedule": ["MONTHS_LEFT", "MOB", "TENOR_MONTHS", "SCHEDULE_GAP"]}  # dates give "past maturity" away
+
+
+def _scenario_matrix(X, k):
+    X = X.copy()
+    for f in SCENARIO_HIDE.get(k, []):
+        X[:, EW_FEATURES.index(f)] = 0.0
+    return X
+
+
+def train_snapshot_scenarios(pop, rep, vocab):
+    """{scenario: model}, {scenario: hold-out metrics} for clients up to date today (dpd 0), like the alerts."""
+    up = [(r, x) for r, x in pop if x["dpd"] == 0]
+    X = fit_matrix(encode([x["f"] for _, x in up], vocab, EW_FEATURES))
+    test = np.random.default_rng(2).random(len(up)) < 0.3
+    models, report = {}, {}
+    for k, signs in SCENARIO_SIGNS.items():
+        y = np.array([int(bool(signs & set(snapshot_signals(r, x, rep)))) for r, x in up])
+        m, rp = ml.train_scenarios(_scenario_matrix(X, k), {k: y}, test)
+        models.update(m); report.update(rp)
+    return models, report
+
+
 def train_early_warning(con, path):
     """Train the portfolio early-warning model on the latest sheet and save it where Nabd's model lives."""
     report, rep, pop = watched(con)
@@ -439,16 +466,17 @@ def train_early_warning(con, path):
     vocab = make_vocab(feats)
     final = CalibratedClassifierCV(candidates(EW_FEATURES)[winner](), method="isotonic", cv=3).fit(
         fit_matrix(encode(feats, vocab, EW_FEATURES)), y)
+    scen_models, scen_report = train_snapshot_scenarios(pop, rep, vocab)
     meta = {"kind": "snapshot", "trained_at": datetime.now().isoformat(timespec="seconds"),
             "winner": f"{winner} (Retail DATA)", "algorithm": winner,
             "candidates": {**{f"{k} (Retail DATA)": v for k, v in compared.items()},
                            "Benchmark: GL product line's rate": m_bench},
-            "scenarios": {}, "deployed_oot": m_model, "calibration": calibration, "importance": importance,
+            "scenarios": scen_report, "deployed_oot": m_model, "calibration": calibration, "importance": importance,
             "features": [EW_LABELS[f] for f in EW_FEATURES], "rows": len(pop), "events": int(y.sum()),
             "months": [report, report], "oot_months": ["random 30% of clients held out"], "horizon_months": None,
             "data_source": "Retail DATA sheet", "report_date": report, "base_rate": float(y.mean()), "signals": lifts,
             "fairness": _fairness([{"row": r} for (r, _), t in zip(pop, test) if t], y[test], p)}
-    joblib.dump({"kind": "snapshot", "model": final, "vocab": vocab, "meta": meta}, path)
+    joblib.dump({"kind": "snapshot", "model": final, "vocab": vocab, "scenarios": scen_models, "meta": meta}, path)
     return meta
 
 
@@ -509,8 +537,10 @@ def score_portfolio(con, bundle, explain_from=None):
     p = bundle["model"].predict_proba(X)[:, 1] if up else np.array([])
     why = explain(bundle, X, np.flatnonzero(p >= explain_from)) if explain_from is not None and up else {}
     probs = {r["ACCOUNT"]: (float(v), why.get(i, [])) for i, ((r, _), v) in enumerate(zip(up, p))}
+    scen = {k: m.predict_proba(_scenario_matrix(X, k))[:, 1] for k, m in bundle.get("scenarios", {}).items()} if up else {}
+    sp = {r["ACCOUNT"]: {k: round(float(v[i]), 4) for k, v in scen.items()} for i, (r, _) in enumerate(up)}
     return [(r["CUSTOMER_NO"], x["dpd"] == 0, probs.get(r["ACCOUNT"], (None, []))[0], snapshot_signals(r, x, rep),
-             x["overdue"], probs.get(r["ACCOUNT"], (None, []))[1]) for r, x in pop]
+             x["overdue"], probs.get(r["ACCOUNT"], (None, []))[1], sp.get(r["ACCOUNT"], {})) for r, x in pop]
 
 
 def load_into_nabd(con, collectors):

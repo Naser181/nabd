@@ -47,16 +47,6 @@
   <div class="tile t-watch" tabindex="0" data-tip="On months the model never saw: the share of customers who went on to miss a payment that were in the riskiest 10%."><b>{{ '%.0f'|format((d.g10 or 0) * 100) }}%</b><span>of future missed payments found by calling the riskiest 10%</span></div>
 </div>
 
-<div class="grid exec-top">
-  <section class="card conclusions">
-    <h2>Conclusions</h2>
-    <ol>{% for c in d.conclusions %}<li>{{ c }}</li>{% endfor %}</ol>
-  </section>
-  <section class="card decisions">
-    <h2>Decisions needed from management</h2>
-    <ul>{% for title, why in d.decisions %}<li><b>{{ title }}.</b> {{ why }}</li>{% endfor %}</ul>
-  </section>
-</div>
 
 <section class="card" id="health">
   <h2 tabindex="0" data-tip="Formerly the Monitoring tab: tier mix, signals firing, contact outcomes, overrides and disputes">Portfolio health <span class="muted small">{{ '{:,}'.format(health.in_scope) }} watched</span></h2>
@@ -79,7 +69,7 @@
   {% if d.charts.gain %}{% set c = d.charts.gain %}
   <section class="card chart-card">
     <h2>Calling the riskiest 10% reaches {{ c.mark.value }} of future missed payments</h2>
-    <p class="small muted">Share of missed payments caught (up) as more customers are contacted (across), riskiest first. Tested on months the model never saw.</p>
+    <p class="small muted">Share of missed payments caught (up) as more customers are contacted (across), riskiest first. {{ 'Tested on a random 30% of clients the model never saw.' if d.meta and d.meta.kind == 'snapshot' else 'Tested on months the model never saw.' }}</p>
     <div class="legend"><span class="key k-mark"></span>Nabd model <span class="key k-ref"></span>Random calls</div>
     <div class="chart-wrap"><svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="Gain chart: calling the riskiest 10 percent reaches {{ c.mark.value }} of missed payments">
       {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}

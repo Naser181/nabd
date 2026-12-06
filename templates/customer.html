@@ -85,15 +85,15 @@
 {% if sc and sc.in_scope %}
 <div class="grid">
   <section class="card">
-    <h2>Scenario forecasts <span class="muted small">next 60 days</span></h2>
+    <h2>Scenario forecasts</h2>
     {% if forecasts %}
     {% for title, key, p in forecasts %}
     <div class="bar-row"><span>{{ title }}{% if key == sc.scenario %} <span class="badge">Now</span>{% endif %}</span>
       <div class="bar"><i class="w-{{ [10, (p * 10)|round|int]|min }}"></i></div>
       <span class="small nowrap">{{ '%.0f'|format(p * 100) }}%</span></div>
     {% endfor %}
-    <p class="small muted">One ML model per playbook scenario estimates the chance that scenario shows up for this customer within 60 days. "Now" marks the scenario already seen.</p>
-    {% else %}<p class="muted">Scenario models not trained yet.</p>{% endif %}
+    <p class="small muted">One ML model per playbook scenario estimates how likely this customer is to show it, learned from similar clients. "Now" marks the scenario already seen. {% if forecasts|length < 3 %}The Retail DATA sheet can only teach the scenarios it shows (unpaid instalment, behind schedule); salary, card, cheque and cash-flow forecasts need monthly account data.{% endif %}</p>
+    {% else %}<p class="muted">Scenario models not trained yet: Settings → Model → Retrain now (or tonight's 12:00 AM retrain).</p>{% endif %}
   </section>
 </div>
 {% endif %}

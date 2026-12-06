@@ -776,3 +776,5 @@ svg.chart a.hit:hover .cat, svg.chart a.hit:focus .cat { fill: var(--text); text
 tr.ai-flag { background: rgba(250, 100, 40, .06); }
 tr.ai-flag td:first-child { box-shadow: inset 3px 0 0 var(--high); }
 [dir=rtl] tr.ai-flag td:first-child { box-shadow: inset -3px 0 0 var(--high); }
+
+button.busy { cursor: progress; opacity: .75; }

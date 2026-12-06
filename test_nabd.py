@@ -265,7 +265,7 @@ assert "Models compared" in page and 'class="tab on"' in page and ">Model<" in p
 nav = page.split("</header>")[0]
 assert ">Model<" not in nav and "Playbook" not in nav             # no Model or Playbook top tab
 page = risk.get("/insights").get_data(as_text=True)
-assert "Conclusions" in page and "Decisions needed" in page and page.count("<svg class=\"chart\"") >= 5, "insights"
+assert "Conclusions" not in page and "Decisions needed" not in page and page.count("<svg class=\"chart\"") >= 5, "insights"
 assert page.count("Show as table") == page.count("<svg class=\"chart\""), "every chart has a table view"
 assert 'id="health"' in page and "Portfolio health" in page and "Signals firing" in page
 assert coll.get("/insights").status_code == 403
@@ -435,7 +435,7 @@ page = lead.get("/insights").get_data(as_text=True)
 assert 'id="new-lenders"' in page and "New lenders" in page and page.index('id="portfolio"') < page.index('id="new-lenders"')
 assert "tip-new_clients" not in page                                    # no New clients top tab any more
 assert "new clients in the last 12 months" in page and "Fairness check" in page, page[:300]
-assert "Ready to act on?" in page and page.count('class="gate ') == 6 and "seg seg-high" in page and "db-" in page
+assert "Ready to act on?" not in page and "seg seg-high" in page and "db-" in page
 assert "What the data says" not in page and "Read with care" not in page              # boxes replaced by diagrams
 cno = con.execute("SELECT \"CUSTOMER_NO\" FROM retail_scores WHERE is_new = 1 LIMIT 1").fetchone()[0]
 page = lead.get(f"/retail/{cno}").get_data(as_text=True)
@@ -1040,5 +1040,39 @@ assert r32.post("/actions/run", data={"csrf": rtok32}).headers["Location"].endsw
 assert evalagent.endpoint("freellmapi-" + "0" * 20) == (evalagent.FREELLMAPI_URL, "clef")
 assert evalagent.endpoint("ts-" + "0" * 20) == (evalagent.JEV_URL, "jev-latest")
 assert evalagent.provider("freellmapi-x") == "FreeLLMAPI" and evalagent.provider("ts-x") == "Jev"
+
+# 34. Retrain now: works on every press, reports what it did, refuses a parallel run, never a 500 page.
+import app as app_mod  # noqa: E402
+r34, tok34 = client_for("risk1")
+assert 'data-busy="Retraining' in r34.get("/settings?tab=model").get_data(as_text=True)
+resp = r34.post("/model/train", data={"csrf": tok34}, follow_redirects=True)
+assert resp.status_code == 200 and "Retrained at" in resp.get_data(as_text=True) and "clients:" in resp.get_data(as_text=True)
+assert "Retrained at" in r34.post("/model/train", data={"csrf": tok34}, follow_redirects=True).get_data(as_text=True)  # again
+app_mod.TRAIN_LOCK.acquire()
+assert "already running" in r34.post("/model/train", data={"csrf": tok34}, follow_redirects=True).get_data(as_text=True)
+app_mod.TRAIN_LOCK.release()
+_orig = app_mod.run_training
+app_mod.run_training = lambda con: (_ for _ in ()).throw(RuntimeError("disk full"))
+resp = r34.post("/model/train", data={"csrf": tok34}, follow_redirects=True)
+assert resp.status_code == 200 and "Retrain failed, the previous model is still in use: disk full" in resp.get_data(as_text=True)
+app_mod.run_training = _orig
+assert not app_mod.TRAIN_LOCK.locked()                                                  # released after a failure
+c34, ctok34 = client_for("collector1")
+assert c34.post("/model/train", data={"csrf": ctok34}).status_code == 403
+
+# 35. A long write (retrain, import, nightly job) makes other writers wait, not fail with "database is locked".
+import threading  # noqa: E402
+import sqlite3  # noqa: E402
+blocker = sqlite3.connect(app_mod.DB_PATH, check_same_thread=False); blocker.execute("BEGIN IMMEDIATE")
+threading.Timer(6, blocker.commit).start()                                            # longer than SQLite's 5 s default
+_r = r34.post("/settings/theme", data={"csrf": tok34, "theme": "light"}); assert _r.status_code == 302, (_r.status_code, _r.get_data(as_text=True)[-600:])
+assert connect().execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+# Scenario forecasts on the Retail DATA sheet: trained with the main model and filled in per client.
+_b = app_mod.ml.load(app_mod.MODEL_PATH)
+if _b and _b.get("kind") == "snapshot":
+    assert set(_b["meta"]["scenarios"]) == {"unpaid", "schedule"}, _b["meta"]["scenarios"]
+    filled = connect().execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND scenario_probs IS NOT NULL").fetchone()[0]
+    assert filled > 0 and filled == connect().execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1").fetchone()[0]
+    print("scenario models:", {k: round(v.get("auc", 0), 3) if "auc" in v else v for k, v in _b["meta"]["scenarios"].items()})
 
 print("All Nabd checks passed.")

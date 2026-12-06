@@ -73,3 +73,13 @@
     requestAnimationFrame(step);
   });
 })();
+
+// Long-running forms (data-busy): show progress on the button and block a second submit.
+document.addEventListener("submit", function (e) {
+  var form = e.target, msg = form.getAttribute && form.getAttribute("data-busy");
+  if (!msg) return;
+  if (form.dataset.sent) { e.preventDefault(); return; }
+  form.dataset.sent = "1";
+  var btn = form.querySelector("button");
+  if (btn) { btn.textContent = msg; btn.setAttribute("aria-busy", "true"); btn.classList.add("busy"); }
+});
