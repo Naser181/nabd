@@ -4,6 +4,17 @@ Retail DATA field names (CUSTOMER_NO, BRANCH_NAME, ...) are never translated: th
 """
 
 AR = {
+    # Settings -> Audit: AI explanation
+    "AI review": "مراجعة الذكاء الاصطناعي", "unusual": "غير اعتيادي", "Unusual": "غير اعتيادي", "Normal": "اعتيادي",
+    "Nothing unusual": "لا شيء غير اعتيادي", "All events": "كل الأحداث", "Unusual only": "غير الاعتيادي فقط", "Show": "عرض",
+    "When": "الوقت", "User": "المستخدم", "Action": "الإجراء", "Detail": "التفاصيل", "AI explanation": "شرح الذكاء الاصطناعي",
+    "Why it stands out": "سبب لفت الانتباه", "No events in this view.": "لا توجد أحداث في هذا العرض.",
+    "Latest 300 events: logins, customer views, contacts, overrides, settings changes, scoring runs.":
+        "آخر 300 حدث: تسجيلات الدخول، وفتح صفحات العملاء، والاتصالات، والتعديلات اليدوية، وتغييرات الإعدادات، وعمليات التقييم.",
+    "Each row is explained in plain words, with why it matters. The AI marks a row Unusual when it stands out from normal activity: a burst by one user, an odd hour, the weekend, a rare or sensitive action, or repeated failed sign-ins.":
+        "يُشرح كل سطر بكلمات واضحة مع سبب أهميته. ويعلّم الذكاء الاصطناعي السطر بأنه غير اعتيادي عندما يختلف عن النشاط المعتاد: كثافة نشاط من مستخدم واحد، أو وقت غير معتاد، أو عطلة نهاية الأسبوع، أو إجراء نادر أو حساس، أو محاولات دخول فاشلة متكررة.",
+    "An anomaly-detection model (Isolation Forest) learns normal activity from this log, on this server only. It points a person to rows worth a look; it is never proof of wrongdoing.":
+        "نموذج لكشف الحالات الشاذة (Isolation Forest) يتعلم النشاط المعتاد من هذا السجل على هذا الخادم فقط. يرشد الموظف إلى الأسطر التي تستحق المراجعة، ولا يُعد دليلًا على أي مخالفة.",
     # Dashboard hero donuts
     "clients need a call before day 1": "عميلًا يحتاجون إلى اتصال قبل اليوم الأول", "instalments unpaid today": "قسطًا غير مسدد اليوم",
     "of": "من", "watched clients": "عميلًا تحت المتابعة", "unpaid on the report date": "غير مسددة في تاريخ التقرير",

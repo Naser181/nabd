@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import calendar
 import threading
 
+import auditai
 import awn
 import digest
 import duecal
@@ -895,9 +896,12 @@ def settings():
     if request.args.get("tab") == "audit":
         if g.user["role"] != "risk":
             abort(403)
-        rows = con.execute("SELECT a.*, u.username FROM audit a LEFT JOIN users u ON u.id = a.user_id "
-                           "ORDER BY a.id DESC LIMIT 300").fetchall()
-        return render_template("settings.html", tab="audit", rows=rows)
+        rows = auditai.annotate(con, con.execute("SELECT a.*, u.username FROM audit a LEFT JOIN users u ON u.id = a.user_id "
+                                                 "ORDER BY a.id DESC LIMIT 300").fetchall())
+        unusual = sum(r["verdict"] == "Unusual" for r in rows)
+        if request.args.get("ai") == "unusual":
+            rows = [r for r in rows if r["verdict"] == "Unusual"]
+        return render_template("settings.html", tab="audit", rows=rows, unusual=unusual, only=request.args.get("ai"))
     groups = {}
     for r in con.execute("SELECT * FROM settings"):
         groups.setdefault(r["grp"], []).append(r)

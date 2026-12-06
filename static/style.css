@@ -765,3 +765,14 @@ svg.chart a.hit:hover .cat, svg.chart a.hit:focus .cat { fill: var(--text); text
 .hero .filter-bar button.secondary { color: #FFFFFF; background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .6); }
 .hero .filter-bar button.secondary:hover, .hero .filter-bar button.secondary:focus-visible { background: rgba(255, 255, 255, .26); }
 @media (max-width: 720px) { .donut-card { flex: 1 1 100%; } }
+/* Settings -> Audit: AI explanation column */
+.audit-ai { margin-bottom: var(--s3); }
+.audit-ai .tabs { margin: var(--s2) 0 0; }
+.audit-table td { vertical-align: top; }
+.audit-detail { max-width: 280px; overflow-wrap: anywhere; color: var(--text-muted); }
+.audit-ai-cell { min-width: 320px; max-width: 520px; }
+.audit-ai-cell > div { margin-top: 4px; line-height: 1.45; }
+.ai-reason { color: var(--high); }
+tr.ai-flag { background: rgba(250, 100, 40, .06); }
+tr.ai-flag td:first-child { box-shadow: inset 3px 0 0 var(--high); }
+[dir=rtl] tr.ai-flag td:first-child { box-shadow: inset -3px 0 0 var(--high); }

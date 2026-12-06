@@ -1,6 +1,23 @@
-<div class="head"><h1>{{ t('Audit log') }}</h1><p class="muted">Latest 300 events: logins, customer views, contacts, overrides, settings changes, scoring runs.</p></div>
+<div class="head"><h1>{{ t('Audit log') }}</h1><p class="muted">{{ t('Latest 300 events: logins, customer views, contacts, overrides, settings changes, scoring runs.') }}</p></div>
+<section class="card audit-ai" aria-labelledby="audit-ai-title">
+  <div class="jev-head">
+    <h2 id="audit-ai-title" tabindex="0" data-tip="{{ t('An anomaly-detection model (Isolation Forest) learns normal activity from this log, on this server only. It points a person to rows worth a look; it is never proof of wrongdoing.') }}">{{ t('AI review') }}</h2>
+    {% if unusual %}<span class="status v-review">{{ unusual }} {{ t('unusual') }}</span>{% else %}<span class="status v-agree">{{ t('Nothing unusual') }}</span>{% endif %}
+  </div>
+  <p class="small muted">{{ t('Each row is explained in plain words, with why it matters. The AI marks a row Unusual when it stands out from normal activity: a burst by one user, an odd hour, the weekend, a rare or sensitive action, or repeated failed sign-ins.') }}</p>
+  <nav class="tabs" aria-label="{{ t('Show') }}">
+    <a href="{{ url_for('settings', tab='audit') }}" class="{{ 'on' if only != 'unusual' }}">{{ t('All events') }}</a>
+    <a href="{{ url_for('settings', tab='audit', ai='unusual') }}" class="{{ 'on' if only == 'unusual' }}">{{ t('Unusual only') }} · {{ unusual }}</a>
+  </nav>
+</section>
 <div class="scroll">
-<table class="small"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.at.replace('T', ' ') }}</td><td>{{ r.username or 'system' }}</td><td>{{ r.action }}</td><td>{{ r.detail }}</td></tr>{% endfor %}
+<table class="small audit-table"><thead><tr><th>{{ t('When') }}</th><th>{{ t('User') }}</th><th>{{ t('Action') }}</th><th>{{ t('Detail') }}</th><th>{{ t('AI explanation') }}</th></tr></thead><tbody>
+{% for r in rows %}<tr class="{{ 'ai-flag' if r.verdict == 'Unusual' }}">
+  <td class="nowrap">{{ r.at.replace('T', ' ') }}</td><td>{{ r.username or 'system' }}</td><td>{{ r.action }}</td><td class="audit-detail">{{ r.detail }}</td>
+  <td class="audit-ai-cell"><span class="status {{ 'v-review' if r.verdict == 'Unusual' else 'v-agree' }}">{{ t(r.verdict) }}</span>
+    <div>{{ r.explanation }}</div>
+    {% if r.reason %}<div class="ai-reason"><b>{{ t('Why it stands out') }}:</b> {{ r.reason }}</div>{% endif %}
+    <div class="small muted">{{ r.why }}</div></td></tr>
+{% else %}<tr><td colspan="5" class="muted">{{ t('No events in this view.') }}</td></tr>{% endfor %}
 </tbody></table>
 </div>

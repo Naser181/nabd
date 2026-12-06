@@ -997,4 +997,30 @@ c30.post("/settings/theme", data={"csrf": tok30, "theme": "light"})
 css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "style.css"), encoding="utf-8").read()
 assert ':root[data-theme="light"]' in css and "--chart-high: #C6311D" in css
 
+# 31. Audit log: AI explanation per row (plain words + why it matters) and an anomaly review with reasons.
+import auditai  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
+assert auditai.explain("re-score", "risk1", '{"Low": 30372, "High": 3454}') == "risk1 re-scored every client: 3,454 High, 30,372 Low."
+assert "tier_high 0.3 → 0.35" in auditai.explain("change settings", "risk1", '{"tier_high": [0.3, 0.35]}')
+assert auditai.explain("login", "risk1", "") == "risk1 signed in to Nabd."
+assert auditai.explain("something new", None, "x").startswith("The system: something new")      # unknown actions still read
+base_t = datetime(2026, 11, 2, 9, 0)
+hist = [{"id": i, "at": (base_t + timedelta(hours=3 * i)).isoformat(), "username": ["lead1", "risk1", "collector1"][i % 3],
+         "action": ["view customer", "log contact", "login"][i % 3], "detail": "999000001"} for i in range(60)]
+burst_at = base_t + timedelta(days=9, hours=2)
+hist += [{"id": 100 + k, "at": (burst_at + timedelta(seconds=13 * k)).isoformat(), "username": "risk1", "action": "login",
+          "detail": ""} for k in range(5)]
+hist += [{"id": 200 + k, "at": (burst_at + timedelta(minutes=30, seconds=20 * k)).isoformat(), "username": None,
+          "action": "login failed", "detail": "admin"} for k in range(3)]
+v = auditai.review(hist)
+assert v[104][0] == "Unusual" and "sign-ins by risk1" in v[104][1], v[104]              # 5 sign-ins in about a minute
+assert v[202][0] == "Unusual" and "3 failed sign-ins" in v[202][1], v[202]
+assert sum(v[i][0] == "Unusual" for i in range(60)) <= 6                                  # ordinary days stay Normal
+assert auditai.review([]) == {} and auditai.review(hist[:5])[0][0] in ("Normal", "Unusual")  # tiny logs still work
+r31, _ = client_for("risk1")
+page = r31.get("/settings?tab=audit").get_data(as_text=True)
+assert "AI explanation" in page and "AI review" in page and "signed in to Nabd." in page
+assert r31.get("/settings?tab=audit&ai=unusual").status_code == 200
+assert client_for("lead1")[0].get("/settings?tab=audit").status_code == 403
+
 print("All Nabd checks passed.")
