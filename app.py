@@ -910,6 +910,7 @@ def settings():
     return render_template("settings.html", groups=groups, jev_on=bool(evalagent.jev_key()),
                            awn_mode=awn.mode(), awn_url=awn.config().get("url"), awn_key=awn.masked_key(),
                            jev_masked=evalagent.masked_key(), jev_source=evalagent.key_source(),
+                           jev_via=(evalagent.provider(evalagent.jev_key()), evalagent.endpoint(evalagent.jev_key())[1]) if evalagent.jev_key() else None,
                            jev_test=session.pop("jev_test", None), sheets=sheets, job=IMPORT_JOB,
                            dg=digest.public_config(), dg_ready=digest.configured(digest.config()),
                            dg_preview=digest.digest(con, request.url_root) if request.args.get("preview") == "digest" else None)

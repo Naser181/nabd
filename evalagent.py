@@ -5,6 +5,9 @@
 2. Jev (typesafe.ai, optional): only when TYPESAFE_API_KEY is set. Sends an ANONYMISED summary (ratios and
    signal names, no customer ID, name or amounts) to https://api.typesafe.ai/v1/systemone and asks whether
    the assigned risk level fits. Real customer data must not be sent without bank, privacy and CBJ approval.
+   A FreeLLMAPI key ("freellmapi-...") routes the same request to the FreeLLMAPI proxy on this machine, which speaks the
+   same decisions API (/v1/systemone) and forwards it to its free decision models (default: clef, the one that best
+   told risky from calm cases in testing). JEV_URL / JEV_MODEL override the endpoint and model.
 """
 import json
 import os
@@ -14,6 +17,18 @@ import urllib.request
 import scoring
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
+FREELLMAPI_URL = "http://localhost:3001/v1/systemone"
+
+
+def endpoint(api_key):
+    """(url, model) for this key: Jev itself, or FreeLLMAPI for a freellmapi- key."""
+    free = api_key.startswith("freellmapi-")
+    return (os.environ.get("JEV_URL") or (FREELLMAPI_URL if free else JEV_URL),
+            os.environ.get("JEV_MODEL") or ("clef" if free else "jev-latest"))
+
+
+def provider(api_key):
+    return "FreeLLMAPI" if api_key and api_key.startswith("freellmapi-") else "Jev"
 STRONG_SIGNS = {"INC1", "RC1", "PAY3", "PAY2"}
 RISK_LEVELS = ["Very unlikely", "Unlikely", "Possible", "Likely", "Very likely"]
 
@@ -54,8 +69,9 @@ def jev_state(tier, p_model, p_rule, codes, feature_values):
 
 def ask_jev(state, api_key, timeout=30):
     """Call Jev. Returns dict(verdict, confidence, risk_score) or raises RuntimeError with a readable message."""
+    url, model = endpoint(api_key)
     body = {
-        "model": "jev-latest",
+        "model": model,
         "state": state,
         "questions": {
             "risk_level": {"type": "score", "criteria": RISK_LEVELS,
@@ -67,7 +83,7 @@ def ask_jev(state, api_key, timeout=30):
                                             "too_low": "The evidence points to higher risk"}},
         },
     }
-    req = urllib.request.Request(JEV_URL, data=json.dumps(body).encode(), method="POST", headers={
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={
         "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

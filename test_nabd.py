@@ -1036,4 +1036,9 @@ if con.execute("SELECT COUNT(*) FROM followups").fetchone()[0]:                 
     assert "No follow-ups yet on this data" not in r32.get("/followups").get_data(as_text=True)
 assert r32.post("/actions/run", data={"csrf": rtok32}).headers["Location"].endswith("tab=awn")  # Awn tab button unchanged
 
+# 33. Jev provider: a freellmapi- key goes to the local FreeLLMAPI proxy (same decisions API) with clef; others to Jev.
+assert evalagent.endpoint("freellmapi-" + "0" * 20) == (evalagent.FREELLMAPI_URL, "clef")
+assert evalagent.endpoint("ts-" + "0" * 20) == (evalagent.JEV_URL, "jev-latest")
+assert evalagent.provider("freellmapi-x") == "FreeLLMAPI" and evalagent.provider("ts-x") == "Jev"
+
 print("All Nabd checks passed.")

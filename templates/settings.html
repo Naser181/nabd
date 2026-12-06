@@ -69,10 +69,10 @@
 <section class="card jev-panel" id="jev" aria-labelledby="jev-title">
   <div class="jev-head">
     <h2 id="jev-title">Jev connection <span class="muted small">typesafe.ai · System One</span></h2>
-    {% if jev_on %}<span class="status v-agree">Connected · key {{ jev_masked }} ({{ 'server environment' if jev_source == 'environment' else 'saved in Nabd' }})</span>
+    {% if jev_on %}<span class="status v-agree">Connected · key {{ jev_masked }} ({{ 'server environment' if jev_source == 'environment' else 'saved in Nabd' }}) · {{ jev_via[0] }}, {{ t('model') }} {{ jev_via[1] }}</span>
     {% else %}<span class="status">Not connected</span>{% endif %}
   </div>
-  <p class="small muted">Get a key at console.typesafe.ai/keys. It is stored on this server only (instance folder), never shown again, never written to the database or the audit log. Calls send anonymised ratios and signal names only. Do not use Jev on real customers until the bank, privacy and CBJ approve.</p>
+  <p class="small muted">Get a key at console.typesafe.ai/keys, or paste a FreeLLMAPI key (freellmapi-…) to use the FreeLLMAPI proxy on this machine with its clef decision model. It is stored on this server only (instance folder), never shown again, never written to the database or the audit log. Calls send anonymised ratios and signal names only. Do not use Jev on real customers until the bank, privacy and CBJ approve.</p>
   <div class="jev-forms">
     <form method="post" action="{{ url_for('jev_connection') }}" class="jev-key" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
