@@ -26,6 +26,7 @@ import digest
 import duecal
 import evalagent
 import followups
+import workflow
 import i18n
 import insights
 import retail
@@ -43,6 +44,8 @@ RETAIL_MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "retail_model.joblib"
 TRAIN_LOCK = threading.Lock()  # one Retrain now at a time in this server
 evalagent.KEY_FILE = os.path.join(os.path.dirname(DB_PATH), "jev_key")
 awn.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "awn.json")
+workflow.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "integrations.json")   # core banking, Appian, API token
+workflow.HOLIDAYS_FILE = os.path.join(os.path.dirname(DB_PATH), "holidays.txt")
 digest.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "digest.json")
 HAS_LOGO = os.path.exists(os.path.join(BASE, "static", "brand", "mark.png"))  # the bank's symbol; else the CSS diamond
 
@@ -64,7 +67,7 @@ FEATURE_LABELS = {
     "fixed_cost_ratio": "Fixed costs / income", "has_card": "Has a credit card", "has_loan": "Has a loan",
     "salary_transfer": "Salary transferred to the bank",
 }
-DATA_TABLES = ["followups", "action_log", "accounts", "brief_reviews", "briefs", "jev_reviews", "contacts", "score_history", "scores", "customer_month", "products", "customers",
+DATA_TABLES = ["workflows", "followups", "action_log", "accounts", "brief_reviews", "briefs", "jev_reviews", "contacts", "score_history", "scores", "customer_month", "products", "customers",
                "settings"]
 
 
@@ -192,12 +195,11 @@ def init_db(con):
     retail.ensure_tables(con)  # the bank's Retail DATA sheet; never dropped by `seed`
     con.executemany("INSERT OR IGNORE INTO settings (key, value, label, grp) VALUES (?, ?, ?, ?)",
                     [(k, v, label, grp) for k, (v, label, grp) in scoring.DEFAULTS.items()])
-    # Settings the code no longer uses go; labels follow the code. The old ROI default of 20% of early-late cases
-    # rolling into default (unreasonably high) moves to 5% unless someone had already changed it.
+    # Settings the code no longer uses go; labels follow the code.
     con.execute(f"DELETE FROM settings WHERE key NOT IN ({','.join('?' * len(scoring.DEFAULTS))})", list(scoring.DEFAULTS))
     con.executemany("UPDATE settings SET label = ?, grp = ? WHERE key = ?",
                     [(label, grp, k) for k, (_, label, grp) in scoring.DEFAULTS.items()])
-    con.execute("UPDATE settings SET value = 0.05 WHERE key = 'roi_roll_rate' AND value = 0.2")
+
     fill_demo_phones(con)
     con.commit()
 
@@ -326,6 +328,7 @@ def run_scoring(con, today=None):
 # ---------- Awn: the AI agents that call and message customers ----------
 
 AWN_OUTCOME = {  # Awn outcome -> (contact outcome for the contact history, action taken, Action Log status)
+    "paid": ("Paid - resolved", "Supportive call", "Completed"),
     "promise_to_pay": ("Reached - will pay on time", "Supportive call", "Completed"),
     "plan_agreed": ("Reached - plan agreed", "Due-date move discussed", "Completed"),
     "transferred": ("Referred to team lead", "Referred to team lead", "Awaiting human"),
@@ -333,11 +336,12 @@ AWN_OUTCOME = {  # Awn outcome -> (contact outcome for the contact history, acti
     "no_answer": ("No answer", "Supportive call", "No answer"),
 }
 NEXT_STEP = {
+    "paid": "Nabd confirms the payment in core banking",
     "promise_to_pay": "Check the payment on the due date",
     "plan_agreed": "Staff confirm the agreed option in the core system",
-    "transferred": "A colleague calls the customer back today",
+    "transferred": "Task sent to the client's branch in Appian (2 working days)",
     "declined": "No further contact unless the risk rises",
-    "no_answer": "Kind SMS sent if funds are short; collector follows up",
+    "no_answer": "SMS reminder sent; core banking checks the payment on the due date",
 }
 
 
@@ -356,12 +360,12 @@ def awn_candidates(con, s, window="tomorrow", today=None):
     An installment unpaid on the report date (Retail DATA: next_due empty, next_amount > 0, signal OVD1) counts as due
     today, in every window, with the report date as its installment date. In live mode demo numbers are skipped."""
     today = today or date.today()
-    days = {int(s["awn_days_before"])} if window == "tomorrow" else set(range(0, 8))
+    after, upto = workflow.due_window(today)  # daily run: installments due exactly 7 working days ahead
     since = (datetime.now() - timedelta(days=30)).isoformat()
     plan_cut = (datetime.now() - timedelta(days=s["pause_days_after_plan"])).isoformat()
     live, out = awn.mode() == "live", []
     for r in con.execute(
-            """SELECT sc.*, c.CUSTOMER_NAME1, c.mobile, c.mobile_demo, c.CIF_STATUS, c.CUSTOMER_DORMANT,
+            """SELECT sc.*, c.CUSTOMER_NAME1, c.mobile, c.mobile_demo, c.CIF_STATUS, c.CUSTOMER_DORMANT, c.BRANCH_CODE,
                       (SELECT JOD FROM accounts a WHERE a.CUSTOMER_NO = c.CUSTOMER_NO AND a.type = 'current' LIMIT 1) AS balance,
                       (SELECT COUNT(*) FROM contacts ct WHERE ct.CUSTOMER_NO = c.CUSTOMER_NO AND ct.at >= ?) AS recent,
                       (SELECT MAX(at) FROM contacts ct WHERE ct.CUSTOMER_NO = c.CUSTOMER_NO AND ct.plan_agreed = 1) AS plan_at
@@ -371,7 +375,8 @@ def awn_candidates(con, s, window="tomorrow", today=None):
         r["unpaid"] = not r["next_due"]
         if r["unpaid"]:  # OVD1: due on the report date and still unpaid
             r["next_due"] = (retail.parse_date(r["report_date"]) or today).isoformat()
-        elif (date.fromisoformat(r["next_due"]) - today).days not in days:
+        elif not (after < date.fromisoformat(r["next_due"]) <= upto if window == "tomorrow"
+                  else 0 <= (date.fromisoformat(r["next_due"]) - today).days <= 7):
             continue
         if (r["CIF_STATUS"] or "NORM") != "NORM" or r["CUSTOMER_DORMANT"] == "Y" or not r["mobile"]:
             continue
@@ -399,8 +404,8 @@ def _log_action(con, r, channel, status, trigger, res, outcome, next_step, solut
 
 
 def run_awn(con, window="tomorrow", today=None):
-    """One Awn pass: call the High-risk customers due in the window, send kind SMS reminders when funds are short,
-    hand complex cases to a person. Returns counts by action."""
+    """One Awn pass: call the clients due in the window (7 working days ahead on the daily run), text the ones who do not
+    answer, hand the rest to their branch (Appian). Each call opens a workflow (workflow.py). Returns counts by action."""
     s, aid, counts = load_settings(con), awn_user(con), {}
     bump = lambda k: counts.__setitem__(k, counts.get(k, 0) + 1)  # noqa: E731
     for r in awn_candidates(con, s, window, today):
@@ -413,10 +418,16 @@ def run_awn(con, window="tomorrow", today=None):
                "language": "ar", "product": "loan", "amount": f"{r['next_amount']:,.0f}", "due": r["next_due"],
                "scenario": r["scenario"], "funds_ok": funds_ok,
                "options": scoring.SCENARIOS[r["scenario"]]["offer"] if r["scenario"] else []}
-        sms_needed = not funds_ok and s["awn_sms_no_funds"]
+        sms_needed, wf, outcome, sms_ref = not funds_ok and s["awn_sms_no_funds"], None, None, None
         try:
             if scoring.TIERS.index(tier) < int(s["awn_call_tiers"]):
                 res = awn.place_call(ctx)
+                outcome = res["outcome"]  # None: a live call still in progress; Awn's webhook brings the outcome
+                wf = workflow.start(con, r["CUSTOMER_NO"], r["next_due"], r["next_amount"], r["BRANCH_CODE"], res["ref"])
+                if outcome is None:
+                    bump("calls")
+                    con.commit()
+                    continue
                 c_out, c_act, status = AWN_OUTCOME[res["outcome"]]
                 act = _log_action(con, r, "call", status, trigger, res, res["outcome"], NEXT_STEP[res["outcome"]])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, notes) "
@@ -427,15 +438,18 @@ def run_awn(con, window="tomorrow", today=None):
                                      if r["unpaid"] else date.fromisoformat(r["next_due"]))  # promise: check on the due date
                 bump("calls")
                 bump(res["outcome"])
-                sms_needed = sms_needed and res["outcome"] in ("no_answer", "declined")
+                sms_needed = res["outcome"] == "no_answer" or (sms_needed and res["outcome"] == "declined")
             if sms_needed:
                 res = awn.send_sms(ctx)
                 act = _log_action(con, r, "sms", "Delivered" if res["status"] in ("sent", "delivered") else res["status"].title(),
                             trigger, res, "sent", "Check the payment on the due date", solution=res["text"])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, notes) VALUES (?, ?, ?, ?, ?, ?)",
-                            (r["CUSTOMER_NO"], aid, now(), "No answer", "SMS reminder", f"Awn SMS {res['ref']}: kind reminder, funds short"))
+                            (r["CUSTOMER_NO"], aid, now(), "No answer", "SMS reminder", f"Awn SMS {res['ref']}: kind reminder"))
                 followups.on_contact(con, r["CUSTOMER_NO"], "No answer", aid, source=("action", act))
+                sms_ref = res["ref"]
                 bump("sms")
+            if wf:  # the workflow moves on: paid, waiting for the due date, or a branch task in Appian
+                bump(workflow.on_call(con, wf, outcome, send_sms=lambda: sms_ref)["state"].lower())
         except RuntimeError as e:  # Awn unreachable: log it, keep going with the next customer
             _log_action(con, r, "call", "Failed", trigger, {"mode": awn.mode()}, "failed", "Retry or call manually",
                         solution=str(e)[:300])
@@ -463,7 +477,7 @@ def run_training(con, data_source="synthetic"):
 def _before():
     uid = session.get("uid")
     g.user = db().execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone() if uid else None
-    if request.method == "POST" and request.form.get("csrf") != session.get("csrf"):
+    if request.method == "POST" and request.form.get("csrf") != session.get("csrf") and not request.path.startswith("/api/"):
         if request.endpoint in ("login", "logout"):  # a sign-in page left open past the session: just start again
             flash("Your session expired. Please sign in again.")
             return redirect(url_for("login", next=request.args.get("next", "")) if request.endpoint == "login"
@@ -1094,7 +1108,7 @@ def insights_page():
     sheets = con.execute('SELECT COUNT(DISTINCT "REPORT_DATE") FROM retail_accounts').fetchone()[0]
     return render_template("insights.html", d=data, scored_at=_scored_at(con), nl=_new_lenders(con),
                            health=_health(con, rows, where, args), roi=_roi_data(con), fu=followups.stats(con, where, args),
-                           effect=insights.control_effect(con, s, sheets, where, args),
+                           effect=insights.control_effect(con, s, sheets, where, args), wfa=workflow.analytics(con),
                            sheet_date=lambda iso: retail.sheet_date(date.fromisoformat(iso)))
 
 
@@ -1276,10 +1290,10 @@ def _awn_context(con, where, args):
     s = load_settings(con)
     preview = {w: len(awn_candidates(con, s, w)) for w in ("tomorrow", "week")} if g.user["role"] in ("lead", "risk") else {}
     return dict(rows=rows, stats=stats, show=show, mode=awn.mode(), preview=preview,
-                days_before=int(s["awn_days_before"]), outcomes=OUTCOMES)
+                due_by=workflow.due_window()[1], outcomes=OUTCOMES)
 
 
-FU_TABS = ("today", "upcoming", "closed", "awn")
+FU_TABS = ("today", "upcoming", "closed", "awn", "branch")
 FU_SQL = """SELECT f.*, c.CUSTOMER_NAME1, c.BRANCH_NAME, c.RM_DESC, sc.in_scope, COALESCE(sc.override_tier, sc.tier) AS tier,
                    cb.name AS by_name, xb.name AS closer,
                    COALESCE(ct.outcome, 'Awn: ' || REPLACE(al.outcome, '_', ' ')) AS src_outcome
@@ -1311,7 +1325,17 @@ def followups_page():
     con, today = db(), date.today()
     tab = request.args.get("tab") if request.args.get("tab") in FU_TABS else "today"
     where, args = _cust_where(_filters(con))
-    ctx = _awn_context(con, where, args) if tab == "awn" else {"rows": _followup_rows(con, tab, where, args, today)}
+    if tab == "awn":
+        ctx = _awn_context(con, where, args)
+    elif tab == "branch":  # the workflow's branch tasks (Appian): open first, overdue on top, then the last 30 days closed
+        ctx = {"rows": con.execute(
+            "SELECT w.*, c.CUSTOMER_NAME1, c.BRANCH_NAME FROM workflows w JOIN customers c ON c.CUSTOMER_NO = w.CUSTOMER_NO "
+            "WHERE w.channel = 'branch' AND (w.state = 'BRANCH_TASK' OR w.closed_at >= ?)" + where +
+            " ORDER BY w.state != 'BRANCH_TASK', w.sla_breached DESC, w.sla_deadline LIMIT 500",
+            ((today - timedelta(days=30)).isoformat(), *args)).fetchall(), "appian_mode": workflow.mode("appian"),
+            "actions": workflow.ACTIONS, "max_grace": workflow.MAX_GRACE}
+    else:
+        ctx = {"rows": _followup_rows(con, tab, where, args, today)}
     # Nothing has ever created a task (no call outcome logged, Awn not run on this data): explain why and offer the
     # next step, instead of an empty list of zeros.
     started = con.execute("SELECT 1 FROM followups LIMIT 1").fetchone() is not None
@@ -1640,6 +1664,118 @@ def audit_log():
 
 
 # ---------- command line ----------
+
+# ---------- Early-warning workflow API: Awn and Appian call back here (header X-Nabd-Token) ----------
+
+def _api_auth():
+    token = request.headers.get("X-Nabd-Token", "")
+    if not token or not secrets.compare_digest(token, workflow.api_token() or ""):
+        abort(401)
+
+
+def _api_wf(column, ref):
+    wf = db().execute(f"SELECT * FROM workflows WHERE {column} = ?", (ref,)).fetchone()
+    if not wf:
+        abort(404)
+    return wf
+
+
+def _api_apply(fn, *a, **kw):
+    """Run a transition; an invalid one is a 422 with the reason, never a half-applied change."""
+    con = db()
+    try:
+        wf = fn(con, *a, **kw)
+    except workflow.Invalid as e:
+        con.rollback()
+        return {"error": str(e)}, 422
+    con.commit()
+    return {"id": wf["id"], "state": wf["state"], "channel": wf["channel"], "task_ref": wf["task_ref"],
+            "sla_deadline": wf["sla_deadline"], "action_type": wf["action_type"]}
+
+
+@app.post("/api/awn/calls/<ref>/outcome")
+def api_awn_outcome(ref):
+    """Awn webhook, for calls that finish after Nabd placed them: {"outcome": "paid" | "promise_to_pay" | ...}."""
+    _api_auth()
+    wf, outcome = _api_wf("call_ref", ref), (request.get_json(silent=True) or {}).get("outcome")
+    con = db()
+    row = con.execute("SELECT c.CUSTOMER_NAME1, c.mobile, c.mobile_demo FROM customers c WHERE c.CUSTOMER_NO = ?",
+                      (wf["CUSTOMER_NO"],)).fetchone()
+
+    def sms():
+        if not row or not row["mobile"] or (awn.mode() == "live" and row["mobile_demo"]):
+            return None  # never text a generated demo number for real
+        return awn.send_sms({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
+                             "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": wf["due_date"]})["ref"]
+    result = _api_apply(workflow.on_call, workflow.get(con, wf["id"]), outcome, send_sms=sms)
+    audit(con, "workflow: Awn outcome", f"{wf['CUSTOMER_NO']}: {outcome}")
+    con.commit()
+    return result
+
+
+@app.post("/api/appian/tasks/<ref>/resolve")
+def api_appian_resolve(ref):
+    """Appian webhook: the branch closed its task.
+    {"outcome": "ACTION_TAKEN", "action_type": "RESCHEDULE" | "CHANGE_DUE_DATE" | "POSTPONE" | "GRACE_PERIOD" | "PAID",
+     "grace_days": 1-15 (GRACE_PERIOD only), "employee": "...", "note": "..."}  or  {"outcome": "NOT_PAID", ...}"""
+    _api_auth()
+    wf, b = _api_wf("task_ref", ref), request.get_json(silent=True) or {}
+    result = _api_apply(workflow.resolve_branch, wf, b.get("outcome"), b.get("action_type"), b.get("grace_days"),
+                        by=str(b.get("employee") or "Appian")[:120], note=str(b.get("note") or "")[:500] or None)
+    con = db()
+    audit(con, "workflow: branch task resolved", f"{wf['CUSTOMER_NO']}: {b.get('outcome')} {b.get('action_type') or ''}".strip())
+    con.commit()
+    return result
+
+
+@app.get("/api/nabd/analytics")
+def api_analytics():
+    """Nabd risk analysis as JSON: for the token holder, or a signed-in team lead or credit risk."""
+    if not (g.user and g.user["role"] in ("lead", "risk")):
+        _api_auth()
+    return workflow.analytics(db())
+
+
+@app.post("/workflow/<int:wid>/resolve")
+@login_required("lead", "risk")
+def workflow_resolve(wid):
+    """While Appian is simulated, a team lead or credit risk can close a branch task here to show the flow."""
+    if workflow.mode("appian") == "live":
+        abort(403, "Branch tasks are resolved in Appian.")
+    con = db()
+    wf = workflow.get(con, wid) or abort(404)
+    try:
+        workflow.resolve_branch(con, wf, request.form.get("outcome"), request.form.get("action_type") or None,
+                                request.form.get("grace_days") or None, by=g.user["name"], note=request.form.get("note") or None)
+        audit(con, "workflow: branch task resolved", f"{wf['CUSTOMER_NO']}: {request.form.get('outcome')} "
+                                                     f"{request.form.get('action_type') or ''}".strip())
+        con.commit()
+        flash("Branch task closed.")
+    except workflow.Invalid as e:
+        con.rollback()
+        flash(f"Not saved: {e}.")
+    return redirect(url_for("followups_page", tab="branch"))
+
+
+def run_workflow(con, today=None):
+    """The daily job, in order: flag overdue branch tasks, settle installments whose due date has come, then start
+    today's calls (installments due in 7 working days)."""
+    overdue = workflow.sla_monitor(con, today)
+    settled = workflow.evaluate_due(con, today)
+    con.commit()
+    calls = run_awn(con, "tomorrow", today)
+    summary = {"branch_overdue": overdue, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
+    audit(con, "workflow run", json.dumps(summary), user_id=0)
+    con.commit()
+    return summary
+
+
+@app.cli.command("workflow-run")
+def workflow_run_cmd():
+    """Daily early-warning workflow: SLA monitor, due-date check, 7-working-day Awn calls. Schedule once a day."""
+    click.echo(f"Workflow ({awn.mode()} Awn, {workflow.mode('core_banking')} core banking, "
+               f"{workflow.mode('appian')} Appian): {run_workflow(connect())}")
+
 
 @app.cli.command("init-db")
 def init_db_cmd():

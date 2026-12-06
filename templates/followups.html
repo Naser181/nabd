@@ -17,13 +17,14 @@
 <nav class="tabs" aria-label="{{ t('Follow-up sections') }}">
   {% for key, label, tip in (('today', 'Today', 'Due today or overdue, overdue first'), ('upcoming', 'Upcoming', 'Open follow-ups due after today'),
                              ('closed', 'Closed', 'Closed in the last 30 days, with their results'),
-                             ('awn', 'Awn calls (simulated)', 'Every call and SMS by Awn, what customers said, and the solutions given')) %}
+                             ('awn', 'Awn calls (simulated)', 'Every call and SMS by Awn, what customers said, and the solutions given'),
+                             ('branch', 'Branch tasks (Appian)', 'Clients Awn handed to their branch: 2 working days to resolve in Appian')) %}
   <a href="{{ url_for('followups_page', tab=key, **keep) }}" class="{{ 'on' if tab == key }}" data-tip="{{ t(tip) }}">{{ t(label) }}</a>{% endfor %}
 </nav>
-{% if tab != 'awn' %}<a class="export-link" href="{{ url_for('export_followups', tab=tab, **keep) }}" download data-tip="{{ t('Download this follow-up list as CSV. The export is recorded in the audit log.') }}">{{ t('Export (CSV)') }}</a>{% endif %}
+{% if tab not in ('awn', 'branch') %}<a class="export-link" href="{{ url_for('export_followups', tab=tab, **keep) }}" download data-tip="{{ t('Download this follow-up list as CSV. The export is recorded in the audit log.') }}">{{ t('Export (CSV)') }}</a>{% endif %}
 </div>
 
-{% if not started and tab != 'awn' %}
+{% if not started and tab not in ('awn', 'branch') %}
 <section class="card fu-empty" role="status" aria-labelledby="fu-empty-title">
   <h2 id="fu-empty-title">{{ t('No follow-ups yet on this data') }}</h2>
   <p>{{ t('A follow-up is created when a call outcome is logged (promise, no answer, plan, escalation) or when Awn calls a client. Neither has happened since this Retail DATA sheet was loaded, so every list is empty.') }}</p>
@@ -40,7 +41,40 @@
   {% endif %}
 </section>
 {% endif %}
-{% if tab == 'awn' %}{% include "_awn.html" %}{% else %}
+{% if tab == 'awn' %}{% include "_awn.html" %}{% elif tab == 'branch' %}
+<p class="small muted">{{ t("When a client asks for a person, agrees a plan or declines on Awn's call, Nabd sends a task to the client's branch in Appian. The branch has 2 working days to resolve it: reschedule, change the due date, postpone, a grace period of up to 15 days, or paid; otherwise it closes as not paid.") }}
+  {% if appian_mode != 'live' %}<b>{{ t('Appian is simulated') }}</b>: {{ t('team leads and credit risk can close tasks here to show the flow.') }}{% endif %}</p>
+<div class="scroll">
+<table class="fu-list">
+  <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>{{ t('Branch') }}</th><th>{{ t('Due date') }}</th><th>{{ t('Deadline (2 working days)') }}</th><th>Appian</th><th>{{ t('Result') }}</th></tr></thead>
+  <tbody>
+  {% for w in rows %}
+  <tr class="{{ 'row-high' if w.sla_breached and w.state == 'BRANCH_TASK' }}">
+    <td class="nowrap"><a href="{{ url_for('customer', cid=w.CUSTOMER_NO) }}" dir="ltr">{{ w.CUSTOMER_NO }}</a><div class="small muted">{{ w.CUSTOMER_NAME1 }}</div></td>
+    <td>{{ w.BRANCH_NAME or w.branch_code or '–' }}</td>
+    <td class="nowrap">{{ w.due_date|dt }}<div class="small muted">{{ '{:,.0f}'.format(w.amount or 0) }} JOD</div></td>
+    <td class="nowrap">{% if w.state == 'BRANCH_TASK' and w.sla_breached %}<span class="due-urgent">{{ w.sla_deadline|dt }}</span><div class="small due-urgent">{{ t('Overdue') }}</div>{% else %}{{ w.sla_deadline|dt }}{% endif %}</td>
+    <td class="small nowrap" dir="ltr">{{ w.task_ref or '–' }}</td>
+    <td class="small">{% if w.state != 'BRANCH_TASK' %}<span class="status {{ 'r-kept' if w.state != 'NOT_PAID' else 'r-broken' }}">{{ t({'PAID': 'Paid', 'ACTION_TAKEN': 'Action taken', 'NOT_PAID': 'Not paid'}[w.state]) }}</span>
+        {% if w.action_type %}<div>{{ w.action_type|replace('_', ' ')|title }}{% if w.grace_days %} · {{ w.grace_days }} {{ t('days') }}{% endif %}</div>{% endif %}
+        <div class="muted">{{ w.resolved_by or '' }} · {{ w.closed_at|dt }}</div>
+      {% elif appian_mode != 'live' and user.role in ('lead', 'risk') %}
+      <form method="post" action="{{ url_for('workflow_resolve', wid=w.id) }}" class="fu-actions" aria-label="{{ t('Close the branch task for') }} {{ w.CUSTOMER_NO }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="action_type" aria-label="{{ t('Action taken') }}">{% for a in actions %}<option value="{{ a }}">{{ a|replace('_', ' ')|title }}</option>{% endfor %}</select>
+        <input name="grace_days" type="number" min="1" max="{{ max_grace }}" placeholder="{{ t('Grace days') }}" aria-label="{{ t('Grace days (up to 15)') }}">
+        <button name="outcome" value="ACTION_TAKEN">{{ t('Action taken') }}</button>
+        <button name="outcome" value="NOT_PAID" class="secondary">{{ t('Not paid') }}</button>
+      </form>
+      {% else %}<span class="muted">{{ t('Open in Appian') }}</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">{{ t('No branch tasks yet. They appear when Awn hands a client to their branch.') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
 <div class="scroll">
 <table class="fu-list">
   <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>{{ t('Task') }}</th><th>{{ t('Due date') }}</th><th>{{ t('From') }}</th><th>{{ t('Risk') }}</th><th>{{ t('Action') if tab != 'closed' else t('Result') }}</th></tr></thead>

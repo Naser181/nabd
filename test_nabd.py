@@ -312,7 +312,7 @@ assert acts > 0, "Awn found nobody to act on in the next 7 days"
 awn_id = con.execute("SELECT id FROM users WHERE username = 'awn'").fetchone()[0]
 assert con.execute("SELECT COUNT(*) FROM contacts WHERE user_id = ?", (awn_id,)).fetchone()[0] >= acts
 assert con.execute("SELECT COUNT(*) FROM action_log a JOIN scores s ON s.CUSTOMER_NO = a.CUSTOMER_NO "
-                   "WHERE s.in_scope = 1 AND a.channel = 'call' AND COALESCE(s.override_tier, s.tier) != 'High'").fetchone()[0] == 0
+                   "WHERE s.in_scope = 1 AND a.channel = 'call' AND COALESCE(s.override_tier, s.tier) NOT IN ('High', 'Medium')").fetchone()[0] == 0  # High and Medium
 risk.post("/actions/run", data={"csrf": tok, "window": "week"})
 assert con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] - before == acts       # no double action
 assert "Run Awn now" in risk.get("/actions", follow_redirects=True).get_data(as_text=True)   # now Follow-up -> Awn calls
@@ -538,7 +538,10 @@ mine = re.findall(r"/customer/(\d+)", col.get("/alerts?tiers=all").get_data(as_t
 assert mine and all(con.execute("SELECT u.username FROM customers c JOIN users u ON u.id = c.assigned_to "
                                 "WHERE c.CUSTOMER_NO = ?", (m,)).fetchone()[0] == "collector1" for m in mine)
 cands = __import__("app").awn_candidates(con, load_settings(con), window="tomorrow")    # OVD1: unpaid on the report date
-assert cands and all(r["unpaid"] and r["next_due"] == "2025-12-31" and r["mobile_demo"] for r in cands), cands[:1]
+_after, _upto = __import__("workflow").due_window()                                       # or due in 7 working days
+assert cands and all(r["mobile_demo"] and ((r["unpaid"] and r["next_due"] == "2025-12-31")
+                                           or _after < date.fromisoformat(r["next_due"]) <= _upto) for r in cands), cands[:1]
+assert any(r["unpaid"] for r in cands)
 
 # 23. One-click outcomes on the Alerts list, then the monthly upload in Settings (history kept, risk movement shown).
 import io, time as _time  # noqa: E401, E402
@@ -944,7 +947,7 @@ page = col.get(f"/customer/{fb}").get_data(as_text=True)
 assert "demo-badge" in page and "070 is not issued in Jordan" in page and _app.demo_mobile(fb) in page
 assert "demo-badge" not in col.get(f"/customer/{fa}").get_data(as_text=True)
 # Awn live: never dials or texts a demo number (mocked API, nothing leaves the machine).
-real_c = next(r["CUSTOMER_NO"] for r in _app.awn_candidates(con, st))
+real_c = next(r["CUSTOMER_NO"] for r in _app.awn_candidates(con, st) if r["unpaid"])
 con.execute("UPDATE customers SET mobile = '+962 79 000 0001', mobile_demo = 0 WHERE CUSTOMER_NO = ?", (real_c,))
 con.commit()
 awn.save_config("https://awn.test.internal", "awn-test-key-123456")
@@ -959,18 +962,21 @@ assert dialled and set(dialled) == {"+962 79 000 0001"}, dialled                
 assert opened(real_c) == [("promise", day(7))]                                              # unpaid: + promise_days
 # Awn in simulation finds the OVD1 clients (due today, the report date as installment date); transfers become hand-offs.
 cands = _app.awn_candidates(con, st)
-assert cands and all(r["unpaid"] and r["next_due"] == "2026-01-31" for r in cands)
+assert any(r["unpaid"] for r in cands) and all(r["next_due"] == "2026-01-31" for r in cands if r["unpaid"])
 real_call = awn.place_call
 awn.place_call = lambda ctx: {"ref": "SIM-CALL-1", "answered": True, "intent": "asked_for_human", "feedback": "A person, please",
                               "solution": "Transferred", "outcome": "transferred", "transcript": [], "mode": "simulation"}
 counts = _app.run_awn(con)
 awn.place_call = real_call
-assert counts.get("transferred") == len(cands)
-for r in cands:
+called = [r for r in cands if (r["override_tier"] or r["tier"]) in ("High", "Medium")]                  # Awn calls these
+assert counts.get("transferred") == counts.get("branch_task") == len(called), (counts, len(called))
+for r in called:
     assert ("awn_handoff", day(0)) in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
-assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= len(cands)
+assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= sum(r["unpaid"] for r in cands)
+assert all(con.execute("SELECT state FROM workflows WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone()[0]
+           == "BRANCH_TASK" for r in called)                                               # transferred -> the branch, in Appian
 assert not _app.awn_candidates(con, st)                                                     # actioned: not twice for this installment
-h1, h2 = cands[0]["CUSTOMER_NO"], cands[-1]["CUSTOMER_NO"]
+h1, h2 = called[0]["CUSTOMER_NO"], called[-1]["CUSTOMER_NO"]
 a1 = con.execute("SELECT source_id FROM followups WHERE CUSTOMER_NO = ? AND kind = 'awn_handoff'", (h1,)).fetchone()[0]
 lead.post(f"/actions/{a1}/handled", data={"csrf": ltok, "outcome": "Reached - will pay on time", "note": "Called back"})
 assert con.execute("SELECT result FROM followups WHERE source_id = ? AND kind = 'awn_handoff'", (a1,)).fetchone()[0] == "done"
@@ -1109,5 +1115,84 @@ for url in ("/", "/alerts", "/followups", "/calendar", "/settings?tab=audit"):
     html = client_for("risk1")[0].get(url).get_data(as_text=True)
     shown_text = re.sub(r'<[^>]+>|value="[^"]*"', " ", html)                     # visible text only, not inputs/links
     assert not re.search(r"20\d\d-\d\d-\d\d", shown_text), (url, re.search(r".{30}20\d\d-\d\d-\d\d.{10}", shown_text))
+
+# 39. Early-warning workflow (flowchart): 7-working-day trigger, three call branches, branch SLA, analytics, webhooks.
+import workflow as W  # noqa: E402
+NOHOL = set()
+assert W.add_working_days(_d(2026, 12, 10), 2, NOHOL) == _d(2026, 12, 14)                 # Thu + 2 -> skips Fri/Sat
+assert W.add_working_days(_d(2026, 12, 10), 2, {_d(2026, 12, 13)}) == _d(2026, 12, 15)    # a holiday is skipped too
+assert W.add_working_days(_d(2025, 12, 31), 1, NOHOL) == _d(2026, 1, 4)                   # 1 Jan is a fixed holiday
+assert W.due_window(_d(2026, 12, 6), NOHOL) == (_d(2026, 12, 14), _d(2026, 12, 15))       # Sunday: due Tue 15th
+assert W.due_window(_d(2026, 12, 10), NOHOL)[1] == _d(2026, 12, 21)
+_pay = {}
+W.payment_status = lambda wf: (_pay.get(wf["CUSTOMER_NO"], False), "test")                # core banking, scripted
+wcon = connect()
+wcon.execute("DELETE FROM workflows")
+def wf_new(cid, due="2026-12-15"):
+    return W.start(wcon, cid, due, 250.0, "101")
+# Branch 1A: answered, paid -> verified -> PAID (Awn direct)
+_pay["W1"] = True
+assert W.on_call(wcon, wf_new("W1"), "paid")["state"] == "PAID"
+assert wf_new("W1") is None                                                                 # one workflow per installment
+# Branch 1A, not yet visible in core banking -> treated as a promise until the due date
+assert W.on_call(wcon, wf_new("W1b"), "paid")["channel"] == "promise"
+# Branch 1B: promised -> waiting -> due date -> PAID / NOT_PAID
+w2 = W.on_call(wcon, wf_new("W2", "2026-12-07"), "promise_to_pay")
+assert (w2["state"], w2["channel"]) == ("WAITING_DUE_DATE", "promise")
+# Branch 2: no answer -> SMS -> waiting
+w3 = W.on_call(wcon, wf_new("W3", "2026-12-07"), "no_answer", send_sms=lambda: "SMS-1")
+assert (w3["state"], w3["channel"], w3["sms_ref"]) == ("WAITING_DUE_DATE", "sms", "SMS-1")
+_pay["W2"] = True
+assert W.evaluate_due(wcon, _d(2026, 12, 6)) == {"PAID": 0, "NOT_PAID": 0}                 # not due yet
+assert W.evaluate_due(wcon, _d(2026, 12, 7)) == {"PAID": 1, "NOT_PAID": 1}                 # W2 paid, W3 not
+assert W.get(wcon, w3["id"])["state"] == "NOT_PAID"
+# Branch 3: human interaction -> Appian task, 2-working-day SLA, five resolutions, grace <= 15
+w4 = W.on_call(wcon, wf_new("W4"), "transferred", today=_d(2026, 12, 10))
+assert (w4["state"], w4["channel"], w4["sla_deadline"]) == ("BRANCH_TASK", "branch", "2026-12-14")
+assert w4["task_ref"].startswith("SIM-APPIAN-") or W.mode("appian") == "live"
+for bad in (dict(outcome="ACTION_TAKEN", action_type="GRACE_PERIOD", grace_days=16), dict(outcome="ACTION_TAKEN", action_type="GRACE_PERIOD"),
+            dict(outcome="ACTION_TAKEN", action_type="WAIVE"), dict(outcome="MAYBE")):
+    try:
+        W.resolve_branch(wcon, w4, **bad)
+        raise AssertionError(bad)
+    except W.Invalid:
+        pass
+assert W.sla_monitor(wcon, _d(2026, 12, 14)) == 0 and W.sla_monitor(wcon, _d(2026, 12, 15)) == 1   # overdue the day after
+assert W.sla_monitor(wcon, _d(2026, 12, 16)) == 0                                                  # flagged once
+w4 = W.resolve_branch(wcon, W.get(wcon, w4["id"]), "ACTION_TAKEN", "GRACE_PERIOD", "15", by="Branch 101")
+assert (w4["state"], w4["action_type"], w4["grace_days"]) == ("ACTION_TAKEN", "GRACE_PERIOD", 15)
+for cid, args, want in (("W5", ("ACTION_TAKEN", "PAID"), "PAID"), ("W6", ("NOT_PAID",), "NOT_PAID"),
+                        ("W7", ("ACTION_TAKEN", "RESCHEDULE", 30), "ACTION_TAKEN")):        # grace_days ignored for others
+    w = W.resolve_branch(wcon, W.on_call(wcon, wf_new(cid), "declined"), *args)
+    assert w["state"] == want and (w["grace_days"] is None)
+try:                                                                                        # no transition out of a result
+    W.on_call(wcon, W.get(wcon, w4["id"]), "paid")
+    raise AssertionError("terminal state moved")
+except W.Invalid:
+    pass
+wcon.commit()
+A = W.analytics(wcon)
+assert A["overall"]["total"] == 7 and A["overall"]["PAID"] == 3 and A["overall"]["ACTION_TAKEN"] == 2 and A["overall"]["NOT_PAID"] == 2
+assert abs(A["overall"]["commitment_pct"] - 5 / 7) < 1e-9 and A["by_channel"]["SMS"]["NOT_PAID"] == 1
+assert A["by_branch"]["101"]["total"] == 7 and A["open"] == {"WAITING_DUE_DATE": 1}
+# Webhooks: token required; invalid input is a 422 and changes nothing
+anon = app.test_client()
+tok_hdr = {"X-Nabd-Token": W.api_token()}
+w8 = W.on_call(wcon, wf_new("W8"), "transferred"); wcon.commit()
+assert anon.post(f"/api/appian/tasks/{w8['task_ref']}/resolve", json={"outcome": "NOT_PAID"}).status_code == 401
+r = anon.post(f"/api/appian/tasks/{w8['task_ref']}/resolve", json={"outcome": "ACTION_TAKEN", "action_type": "GRACE_PERIOD", "grace_days": 20}, headers=tok_hdr)
+assert r.status_code == 422 and "15" in r.get_json()["error"] and W.get(connect(), w8["id"])["state"] == "BRANCH_TASK"
+r = anon.post(f"/api/appian/tasks/{w8['task_ref']}/resolve", json={"outcome": "ACTION_TAKEN", "action_type": "POSTPONE", "employee": "E1"}, headers=tok_hdr)
+assert r.status_code == 200 and r.get_json()["state"] == "ACTION_TAKEN"
+W.start(wcon, "W9", "2026-12-20", 100, "102", call_ref="CALL-9"); wcon.commit()
+r = anon.post("/api/awn/calls/CALL-9/outcome", json={"outcome": "promise_to_pay"}, headers=tok_hdr)
+assert r.status_code == 200 and r.get_json()["state"] == "WAITING_DUE_DATE"
+assert anon.post("/api/awn/calls/NOPE/outcome", json={"outcome": "paid"}, headers=tok_hdr).status_code == 404
+assert anon.get("/api/nabd/analytics").status_code == 401 and anon.get("/api/nabd/analytics", headers=tok_hdr).get_json()["overall"]["total"] == 8
+assert client_for("risk1")[0].get("/api/nabd/analytics").status_code == 200
+page = client_for("lead1")[0].get("/followups?tab=branch").get_data(as_text=True)
+assert "Branch tasks (Appian)" in page and "Deadline (2 working days)" in page
+assert "Nabd risk analysis: payment commitment" in client_for("risk1")[0].get("/insights").get_data(as_text=True)
+wcon.execute("DELETE FROM workflows"); wcon.commit()
 
 print("All Nabd checks passed.")

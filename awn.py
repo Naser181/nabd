@@ -77,7 +77,7 @@ def place_call(ctx):
     """ctx: customer_ref, name, phone, language, product, amount, due, scenario, funds_ok, options [str].
 
     Returns dict: ref, answered, intent, feedback, solution, outcome, transcript [(speaker, text)], mode.
-    outcome is one of: promise_to_pay, plan_agreed, transferred, declined, no_answer.
+    outcome is one of: paid, promise_to_pay, plan_agreed, transferred, declined, no_answer (None: still in progress).
     """
     if mode() == "live":
         r = _post("/v1/calls", {"customer_ref": ctx["customer_ref"], "to": ctx["phone"], "language": ctx["language"],
@@ -127,7 +127,8 @@ _REPLIES = {
                  "Transferred to a person to check the account.", "transferred")],
     "debt": [("I have several loans now and it's hard to keep up.", "over_indebted",
               "Transferred to a person for a full review of repayments.", "transferred")],
-    None: [("Everything is fine, I'll pay on time.", "will_pay", "Customer confirmed payment.", "promise_to_pay")],
+    None: [("Everything is fine, I'll pay on time.", "will_pay", "Customer confirmed payment.", "promise_to_pay"),
+           ("I already paid it this morning.", "paid", "Customer says it is paid; Nabd confirms it in core banking.", "paid")],
 }
 _ANYWAY = [("Can I speak to a person, please?", "asked_for_human", "Transferred to a person, as the customer asked.", "transferred"),
            ("I'd rather not discuss this now.", "declined", "Respected the customer's choice; kind reminder sent by SMS.", "declined")]

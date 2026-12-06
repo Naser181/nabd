@@ -791,3 +791,32 @@ svg.chart.pie path { stroke: var(--surface-solid); stroke-width: 2; }   /* 2px s
 .pie-legend li { display: contents; }
 .pie-legend b { font-variant-numeric: tabular-nums; text-align: end; }
 .pie-legend .key { width: 12px; height: 12px; margin: 0; border-radius: 3px; }
+
+/* ---------- data motion: the dashboard and diagrams draw themselves once on load (Impeccable animate: product
+   register, ease-out-quart, transform/opacity/stroke only, never layout; off under prefers-reduced-motion above) ---------- */
+:root { --ease-out-quart: cubic-bezier(.25, 1, .5, 1); }
+@keyframes arc-in { from { stroke-dasharray: 0 251.33; } }
+@keyframes pie-in { from { opacity: 0; transform: scale(.55) rotate(-40deg); } }
+@keyframes fade-in { from { opacity: 0; } }
+.donut-card { animation: rise .5s var(--ease-out-quart) both; }
+.donut-value { animation: arc-in .9s var(--ease-out-quart) .15s both; }
+.donut-card:nth-child(2), .donut-card:nth-child(2) .donut-value { animation-delay: .08s; }
+.donut-card:nth-child(3), .donut-card:nth-child(3) .donut-value { animation-delay: .16s; }
+.donut-card:nth-child(4), .donut-card:nth-child(4) .donut-value { animation-delay: .24s; }
+.kpi { animation: rise .45s var(--ease-out-quart) both; }
+.kpi:nth-child(2) { animation-delay: .04s; } .kpi:nth-child(3) { animation-delay: .08s; } .kpi:nth-child(4) { animation-delay: .12s; }
+.kpi:nth-child(5) { animation-delay: .16s; } .kpi:nth-child(6) { animation-delay: .2s; }
+/* bars grow from their baseline, one after another */
+svg.chart .mark { transform-box: fill-box; transform-origin: left center; animation: growx .7s var(--ease-out-quart) both; }
+[dir=rtl] svg.chart .mark { transform-origin: left center; }   /* the chart itself is drawn left to right in both languages */
+svg.chart .hit:nth-of-type(2) .mark { animation-delay: .05s; } svg.chart .hit:nth-of-type(3) .mark { animation-delay: .1s; }
+svg.chart .hit:nth-of-type(4) .mark { animation-delay: .15s; } svg.chart .hit:nth-of-type(5) .mark { animation-delay: .2s; }
+svg.chart .hit:nth-of-type(6) .mark { animation-delay: .25s; } svg.chart .hit:nth-of-type(7) .mark { animation-delay: .3s; }
+svg.chart .hit:nth-of-type(8) .mark { animation-delay: .35s; } svg.chart .hit:nth-of-type(9) .mark { animation-delay: .4s; }
+svg.chart .hit:nth-of-type(n+10) .mark { animation-delay: .45s; }
+svg.chart .val { animation: fade-in .4s var(--ease-out-quart) .45s both; }
+/* the outcome pie sweeps open from its centre; the legend follows */
+svg.chart.pie path { transform-box: view-box; transform-origin: 0 0; animation: pie-in .75s var(--ease-out-quart) both; }
+svg.chart.pie path:nth-of-type(2) { animation-delay: .08s; } svg.chart.pie path:nth-of-type(3) { animation-delay: .16s; }
+svg.chart.pie path:nth-of-type(4) { animation-delay: .24s; }
+.pie-legend li > * { animation: fade-in .4s var(--ease-out-quart) .3s both; }

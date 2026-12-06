@@ -27,7 +27,7 @@
   <p class="small muted">Awn runs automatically each day after scoring (<code>flask --app app awn-run</code>). It skips customers at the contact limit, with a plan agreed, with an inactive file, or already contacted for this installment.</p>
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in {{ days_before }} day{{ 's' if days_before != 1 }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
+    <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in 7 working days, on {{ due_by|dt }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
     <label class="choice-line"><input type="radio" name="window" value="week"> Demo: due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
     <button>{{ t('Run Awn') }}{{ ' (' ~ t('simulation') ~ ')' if mode == 'simulation' }}</button>
   </form>

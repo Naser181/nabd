@@ -195,6 +195,32 @@ CREATE TABLE IF NOT EXISTS followups (
     note TEXT
 );
 
+-- Early-warning workflow (workflow.py): one row per client installment, from Awn's call to a terminal Nabd result.
+-- The installment itself comes from scores.next_due / next_amount (core banking once connected).
+CREATE TABLE IF NOT EXISTS workflows (
+    id INTEGER PRIMARY KEY,
+    CUSTOMER_NO TEXT NOT NULL,
+    branch_code TEXT,
+    due_date TEXT NOT NULL,              -- YYYY-MM-DD
+    amount REAL,
+    state TEXT NOT NULL CHECK (state IN ('CALL_INITIATED', 'WAITING_DUE_DATE', 'BRANCH_TASK', 'PAID', 'ACTION_TAKEN', 'NOT_PAID')),
+    channel TEXT CHECK (channel IN ('awn_direct', 'promise', 'sms', 'branch')),
+    call_ref TEXT,                       -- Awn call
+    sms_ref TEXT,                        -- Awn SMS (no answer)
+    task_ref TEXT,                       -- Appian task (branch)
+    sla_deadline TEXT,                   -- created + 2 working days
+    sla_breached INTEGER NOT NULL DEFAULT 0,
+    action_type TEXT CHECK (action_type IN ('RESCHEDULE', 'CHANGE_DUE_DATE', 'POSTPONE', 'GRACE_PERIOD', 'PAID')),
+    grace_days INTEGER CHECK (grace_days IS NULL OR grace_days BETWEEN 1 AND 15),
+    resolved_by TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    closed_at TEXT,
+    UNIQUE (CUSTOMER_NO, due_date)
+);
+CREATE INDEX IF NOT EXISTS workflows_state ON workflows (state, due_date);
+
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
     at TEXT NOT NULL,
