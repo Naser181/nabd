@@ -117,7 +117,7 @@ def db():
     return g.db
 
 
-DEMO_TIP = "Demo number (070 is not issued in Jordan): replace with the core system's mobile before going live"
+DEMO_TIP = "Test number (070 is not issued in Jordan): replace with the core system's mobile before going live"
 app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, CHANNELS=workflow.CHANNELS, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
                              FU_RESULTS=followups.RESULTS)
 app.jinja_env.filters["fromjson"] = lambda s: json.loads(s) if s else []
@@ -1517,7 +1517,7 @@ def run_retail(con, path, user_id=0, say=click.echo):
     run_scoring(con)
     say(f"Early-warning model on the portfolio: AUC {ew['deployed_oot']['auc']:.3f} on held-out clients "
         f"(benchmark {ew['candidates'][next(k for k in ew['candidates'] if k.startswith('Benchmark'))]['auc']:.3f}).")
-    audit(con, "import retail data", f"{n:,} rows, report {', '.join(dates)}{' (replaced demo data)' if demo else ''}; "
+    audit(con, "import retail data", f"{n:,} rows, report {', '.join(dates)}{' (replaced sample data)' if demo else ''}; "
           f"new-client model AUC {meta['test']['auc']:.3f} on {meta['test_year']} starts", user_id=user_id)
     con.commit()
     return n, dates, meta, new, total
@@ -1792,7 +1792,7 @@ def run_workflow(con, today=None):
     con.commit()
     # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
     calls = run_awn(con, "tomorrow", today) if workflow.is_working_day(today or date.today()) else "not a working day"
-    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, "branch_resolved_demo": branch, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
+    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, "branch_resolved": branch, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
     audit(con, "workflow run", json.dumps(summary), user_id=0)
     con.commit()
     return summary
@@ -1868,7 +1868,7 @@ def seed_cmd(customers):
         counts = run_scoring(con)
     con.commit()
     click.echo(f"Seeded {customers} synthetic customers. Tiers: {counts}")
-    click.echo(f"Demo logins (new users only) saved to {users_file}")
+    click.echo(f"Sign-in details (new users only) saved to {users_file}")
 
 
 @app.cli.command("train")

@@ -10,7 +10,7 @@
 </section>
 
 {% if mode == 'simulation' %}
-<p class="note"><b>{{ t('Not connected yet.') }}</b> Awn isn't linked to the call centre, so no real call or SMS is made: outcomes are generated to demonstrate the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
+<p class="note"><b>{{ t('Not connected yet.') }}</b> Awn isn't linked to the call centre, so no real call or SMS is made: outcomes are generated to show the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
 {% endif %}
 
 <div class="tiles">
@@ -28,7 +28,7 @@
   <form method="post" action="{{ url_for('actions_run') }}" class="awn-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in 7 working days, on {{ due_by|dt }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
-    <label class="choice-line"><input type="radio" name="window" value="week"> Demo: due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
+    <label class="choice-line"><input type="radio" name="window" value="week"> Due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
     <button>{{ t('Run Awn') }}</button>
   </form>
 </section>
@@ -45,7 +45,7 @@
   <tbody>
   {% for a in rows %}
   <tr class="{{ 'row-high' if a.status == 'Awaiting human' }}">
-    <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">{{ t('demo') }}</div>{% endif %}</td>
+    <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">{{ t('not a real call') }}</div>{% endif %}</td>
     <td class="nowrap"><a href="{{ url_for('customer', cid=a.CUSTOMER_NO) }}">{{ a.CUSTOMER_NO }}</a><div class="small muted">{{ a.CUSTOMER_NAME1 }}</div></td>
     <td class="small">{{ a.trigger|dt_text }}</td>
     <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}SMS{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>

@@ -1210,7 +1210,7 @@ assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a workin
 _hol = {_d(2026, 12, 14)}                                                                          # windows chain over a holiday
 assert W.due_window(_d(2026, 12, 10), _hol)[1] == W.due_window(_d(2026, 12, 13), _hol)[0] and W.due_window(_d(2026, 12, 13), _hol)[1] == W.due_window(_d(2026, 12, 15), _hol)[0]
 
-# 40. Appian not connected yet: Nabd gives the branch answer (demo) after 1 working day; results feed the analytics as
+# 40. Appian not connected yet: Nabd gives the branch answer after 1 working day; results feed the analytics as
 #     whole percentages that add up to 100 and match on the Dashboard card, Insights and the Appian branch tasks tab.
 for i in range(400):                                                                      # only valid, seeded outcomes
     fake = {"CUSTOMER_NO": f"D{i}", "due_date": "2026-12-15"}
@@ -1231,7 +1231,7 @@ assert W.demo_resolve(wcon, _d(2026, 12, 11), NOHOL) == {}                      
 got = W.demo_resolve(wcon, _d(2026, 12, 13), NOHOL)                                       # Sunday: 1 working day old
 assert sum(got.values()) == 60 and set(got) <= {"PAID", "NOT_PAID", *W.ACTIONS} and "PAID" in got and "NOT_PAID" in got, got
 rows = wcon.execute("SELECT * FROM workflows").fetchall()
-assert all(r["state"] in W.TERMINAL and r["resolved_by"] == "Branch 101 (demo)" and r["closed_at"] for r in rows)
+assert all(r["state"] in W.TERMINAL and r["resolved_by"] == "Branch 101" and r["closed_at"] for r in rows)
 assert all((r["action_type"] == "GRACE_PERIOD") == (r["grace_days"] is not None) for r in rows)
 assert all(1 <= r["grace_days"] <= 15 for r in rows if r["grace_days"] is not None)
 assert all(r["sla_breached"] == 0 for r in rows)                                         # answered inside the 2-day SLA
@@ -1281,9 +1281,9 @@ br = lead.get("/followups?tab=branch").get_data(as_text=True)
 assert f"Commitment {A['by_channel']['Branch resolution']['pct']['commitment']}%" in br                # tab summary line
 _cid = wcon.execute("SELECT CUSTOMER_NO FROM customers LIMIT 1").fetchone()[0]           # the client page shows the workflow
 W.resolve_branch(wcon, W.on_call(wcon, W.start(wcon, _cid, "2026-12-22", 90.0, "101"), "declined", today=_d(2026, 12, 10)),
-                 "ACTION_TAKEN", "GRACE_PERIOD", 9, by="Branch 101 (demo)"); wcon.commit()
+                 "ACTION_TAKEN", "GRACE_PERIOD", 9, by="Branch 101"); wcon.commit()
 cpage = lead.get(f"/customer/{_cid}").get_data(as_text=True)
-assert "Branch 101 (demo)" in lead.get("/followups?tab=branch").get_data(as_text=True)      # each client's branch outcome
+assert "Branch 101" in lead.get("/followups?tab=branch").get_data(as_text=True)      # each client's branch outcome
 assert 'id="workflow"' in cpage and "Grace Period · 9 days" in cpage and "22/12/2026" in cpage and "Branch resolution" in cpage
 for url in ("/", "/insights", "/followups?tab=branch"):                                    # no "simulation" wording
     shown_txt = re.sub(r"<[^>]+>", " ", lead.get(url).get_data(as_text=True)).lower()
@@ -1292,6 +1292,9 @@ ar = client_for("lead1")[0]
 ar.get("/lang/ar")
 assert "نتائج الإنذار المبكر" in ar.get("/").get_data(as_text=True)
 wcon.execute("DELETE FROM workflows"); wcon.commit()
-assert "branch_resolved_demo" in app_mod.run_workflow(connect(), _d(2026, 12, 11))
+assert "branch_resolved" in app_mod.run_workflow(connect(), _d(2026, 12, 11))
+for url in ("/", "/followups?tab=awn", "/followups?tab=branch", "/followups", "/settings", "/insights"):   # no "demo" on screen
+    seen = re.sub(r"<[^>]+>", " ", client_for("risk1")[0].get(url).get_data(as_text=True))
+    assert not re.search(r"(?i)demo|تجريبي", seen.replace("إرسال تجريبي", "")), url
 
 print("All Nabd checks passed.")

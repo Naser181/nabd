@@ -43,7 +43,7 @@
 {% endif %}
 {% if tab == 'awn' %}{% include "_awn.html" %}{% elif tab == 'branch' %}
 <p class="small muted">{{ t("When a client asks for a person, agrees a plan or declines on Awn's call, Nabd sends a task to the client's branch in Appian. The branch has 2 working days to resolve it: reschedule, change the due date, postpone, a grace period of up to 15 days, or paid; otherwise it closes as not paid.") }}
-  {% if appian_mode != 'live' %}<b>{{ t('Appian is not connected yet') }}</b>: {{ t('Nabd gives the branch answer (demo) once a task is 1 working day old; team leads and credit risk can also close a task here.') }}{% endif %}</p>
+  {% if appian_mode != 'live' %}<b>{{ t('Appian is not connected yet') }}</b>: {{ t('Nabd gives the branch answer once a task is 1 working day old; team leads and credit risk can also close a task here.') }}{% endif %}</p>
 {% if wfb %}<p class="small wf-summary" tabindex="0" data-tip="{{ t('Every closed branch task, all branches: the same numbers as Insights and the Dashboard') }}"><b>{{ t('Branch results') }}</b> ({{ '{:,}'.format(wfb.total) }}):
   {{ t('Paid') }} {{ wfb.pct.PAID }}% · {{ t('Action taken') }} {{ wfb.pct.ACTION_TAKEN }}% · {{ t('Not paid') }} {{ wfb.pct.NOT_PAID }}% · <b>{{ t('Commitment') }} {{ wfb.pct.commitment }}%</b></p>{% endif %}
 <div class="scroll">

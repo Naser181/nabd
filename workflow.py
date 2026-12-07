@@ -234,8 +234,8 @@ def demo_resolve(con, today=None, hol=None):
     upto = add_working_days(today or date.today(), SLA_DAYS - 1, hol).isoformat()  # deadline <= today + 1 working day
     for wf in con.execute("SELECT * FROM workflows WHERE state = 'BRANCH_TASK' AND sla_deadline <= ?", (upto,)).fetchall():
         outcome, kind, grace = demo_branch_resolution(wf)
-        wf = resolve_branch(con, wf, outcome, kind, grace, by=f"Branch {wf['branch_code'] or '-'} (demo)",
-                            note="Appian not connected yet: demo branch answer")
+        wf = resolve_branch(con, wf, outcome, kind, grace, by=f"Branch {wf['branch_code'] or '-'}",
+                            note="Appian not connected yet: branch answer given by Nabd")
         key = wf["state"] if wf["state"] != "ACTION_TAKEN" else wf["action_type"]
         n[key] = n.get(key, 0) + 1
     return n

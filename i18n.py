@@ -158,7 +158,7 @@ AR = {
     "Save digest settings": "حفظ إعدادات الملخص",
     # Action Log, model, Eval Agent
     "What we did, and what customers told us": "ما قمنا به، وما أخبرنا به العملاء", "Run Awn now": "تشغيل عون الآن",
-    "Run Awn": "تشغيل عون", "demo": "تجريبي", "Not connected yet.": "غير مرتبط بعد.", "Mark handled": "تمت المعالجة",
+    "Run Awn": "تشغيل عون", "not a real call": "ليست مكالمة حقيقية", "Not connected yet.": "غير مرتبط بعد.", "Mark handled": "تمت المعالجة",
     "Train the model": "تدريب النموذج", "Retrain now": "إعادة التدريب الآن", "The early-warning model": "نموذج الإنذار المبكر",
     "Is each output right?": "هل كل نتيجة صحيحة؟",
     # Follow-up tab
@@ -248,9 +248,9 @@ AR = {
     "Promised date (optional)": "تاريخ السداد الموعود (اختياري)",
     "With Reached - will pay on time: the date the client promised. Empty: Nabd checks after the Settings promise days.":
         "مع نتيجة «تم التواصل - سيسدد في الموعد»: التاريخ الذي وعد به العميل. إن تُرك فارغًا: يتحقق نبض بعد عدد أيام الوعد المحدد في الإعدادات.",
-    "demo": "تجريبي",
-    "Demo number (070 is not issued in Jordan): replace with the core system's mobile before going live":
-        "رقم تجريبي (البادئة 070 غير مُصدَرة في الأردن): استبدله برقم الهاتف المحمول من النظام البنكي الرئيسي قبل التشغيل الفعلي",
+    "test number": "رقم اختبار",
+    "Test number (070 is not issued in Jordan): replace with the core system's mobile before going live":
+        "رقم اختبار (البادئة 070 غير مُصدَرة في الأردن): استبدله برقم الهاتف المحمول من النظام البنكي الرئيسي قبل التشغيل الفعلي",
 }
 
 
@@ -366,8 +366,8 @@ AR.update({
     "Awn call started": "بدأ اتصال عون", "Waiting for the due date": "بانتظار تاريخ الاستحقاق", "Open branch task": "مهمة فرع مفتوحة",
     "Reschedule": "إعادة جدولة", "Change Due Date": "تغيير تاريخ الاستحقاق", "Postpone": "تأجيل", "Grace Period": "فترة سماح",
     "Branch deadline": "مهلة الفرع", "Started": "البدء",
-    "Nabd gives the branch answer (demo) once a task is 1 working day old; team leads and credit risk can also close a task here.":
-        "يعطي نبض ردّ الفرع (تجريبي) بعد مرور يوم عمل واحد على المهمة؛ ويمكن لقادة الفرق وإدارة مخاطر الائتمان أيضًا إغلاق المهمة هنا.",
+    "Nabd gives the branch answer once a task is 1 working day old; team leads and credit risk can also close a task here.":
+        "يعطي نبض ردّ الفرع بعد مرور يوم عمل واحد على المهمة؛ ويمكن لقادة الفرق وإدارة مخاطر الائتمان إغلاق المهمة هنا أيضًا.",
     "Every closed branch task, all branches: the same numbers as Insights and the Dashboard":
         "كل مهام الفروع المغلقة في جميع الفروع: الأرقام نفسها في التحليلات ولوحة المعلومات",
     "Branch results": "نتائج الفروع", "at the branch": "في الفرع", "Action taken by type": "الإجراءات المتخذة حسب النوع",

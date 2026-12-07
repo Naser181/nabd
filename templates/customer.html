@@ -202,7 +202,7 @@
       <div><dt>BRANCH_CODE · BRANCH_NAME</dt><dd>{{ c.BRANCH_CODE }} · {{ c.BRANCH_NAME or '–' }}</dd></div>
       <div><dt>CIF_STATUS</dt><dd>{% if c.CIF_STATUS %}<span class="status {{ 'v-agree' if c.CIF_STATUS == 'NORM' else 'v-review' }}">{{ c.CIF_STATUS }}</span>{% else %}–{% endif %}</dd></div>
       <div><dt>CUSTOMER_DORMANT</dt><dd>{{ c.CUSTOMER_DORMANT or '–' }}</dd></div>
-      <div><dt>Mobile number</dt><dd class="nowrap"><bdi>{{ c.mobile or '–' }}</bdi>{% if c.mobile_demo %} <span class="demo-badge" tabindex="0" data-tip="{{ t(DEMO_TIP) }}">{{ t('demo') }}</span>{% endif %}</dd></div>
+      <div><dt>Mobile number</dt><dd class="nowrap"><bdi>{{ c.mobile or '–' }}</bdi>{% if c.mobile_demo %} <span class="demo-badge" tabindex="0" data-tip="{{ t(DEMO_TIP) }}">{{ t('test number') }}</span>{% endif %}</dd></div>
     </dl>
     <table class="holdings">
       <thead><tr><th>Holding</th><th>Details</th><th class="num">Amount</th></tr></thead>

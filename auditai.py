@@ -84,7 +84,7 @@ def explain(action, user, detail):
     if action == "train model":
         return f"{who} retrained the risk model ({d})." if d else f"{who} retrained the risk model."
     if action == "seed synthetic data":
-        return f"The database was reset with synthetic demo customers ({d})."
+        return f"The database was reset with synthetic sample customers ({d})."
     if action == "appearance":
         return f"{who} switched their screen to the {d or 'chosen'} theme."
     if action == "close follow-up":
