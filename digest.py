@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
+import retail
 from email.message import EmailMessage
 
 from markupsafe import Markup
@@ -110,7 +111,7 @@ def digest(con, link):
     lines = [
         f"New High alerts since the previous sheet: {new_high:,}",
         f"High alerts: {high or 0:,} · Medium alerts: {medium or 0:,}",
-        f"Unpaid on the report date{f' ({report})' if report else ''}: {unpaid_n:,} clients, {unpaid_jod:,.0f} JOD",
+        f"Unpaid on the report date{f' ({retail.show_date(report)})' if report else ''}: {unpaid_n:,} clients, {unpaid_jod:,.0f} JOD",
         "Top branches by High alerts: " + (", ".join(f"{b} ({n:,})" for b, n in branches) or "none"),
         f"Last 24 hours: {paid:,} resolved (paid), {plans:,} plans agreed",
     ]

@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import os
 import secrets
 import sqlite3
@@ -135,23 +136,12 @@ def shown(v):
 app.jinja_env.finalize = shown
 
 
-def show_date(v):
-    """Every date on screen in one format, the Retail DATA sheet's order: MM/DD/YYYY, plus HH:MM when it has a time.
-    Takes a date, a datetime, an ISO string (stored timestamps) or a sheet date (m/d/yyyy or an Excel serial)."""
-    if not v:
-        return v
-    if isinstance(v, str):
-        s = v.strip()
-        try:
-            v = datetime.fromisoformat(s) if len(s) > 10 else date.fromisoformat(s)
-        except ValueError:
-            v = retail.parse_date(s)
-            if not v:
-                return s
-    return v.strftime("%m/%d/%Y %H:%M" if isinstance(v, datetime) else "%m/%d/%Y")
+show_date = retail.show_date
 
 
 app.jinja_env.filters["dt"] = show_date
+# Stored texts (Awn triggers, SMS, next steps) written before DD/MM/YYYY: show their ISO dates the same way.
+app.jinja_env.filters["dt_text"] = lambda s: re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", r"\3/\2/\1", s) if isinstance(s, str) else s
 
 
 @app.teardown_appcontext
@@ -439,10 +429,10 @@ def run_awn(con, window="tomorrow", today=None):
         tier = r["override_tier"] or r["tier"]
         funds_ok = (r["balance"] or 0) >= (r["next_amount"] or 0)
         trigger = (f"{tier} risk ({r['probability']:.0%}); {r['next_amount']:,.0f} JOD "
-                   + ("unpaid on the report date " if r["unpaid"] else "due ") + f"{r['next_due']}; "
+                   + ("unpaid on the report date " if r["unpaid"] else "due ") + f"{show_date(r['next_due'])}; "
                    f"balance {r['balance'] or 0:,.0f} JOD" + ("" if funds_ok else " (not enough to cover it)"))
         ctx = {"customer_ref": r["CUSTOMER_NO"], "name": (r["CUSTOMER_NAME1"] or "customer").split()[0], "phone": r["mobile"],
-               "language": "ar", "product": "loan", "amount": f"{r['next_amount']:,.0f}", "due": r["next_due"],
+               "language": "ar", "product": "loan", "amount": f"{r['next_amount']:,.0f}", "due": show_date(r["next_due"]),
                "scenario": r["scenario"], "funds_ok": funds_ok,
                "options": scoring.SCENARIOS[r["scenario"]]["offer"] if r["scenario"] else []}
         sms_needed, wf, outcome, sms_ref = not funds_ok and s["awn_sms_no_funds"], None, None, None
@@ -1538,7 +1528,7 @@ def _import_job(path, user_id):
     con = connect()
     try:
         n, dates, *_ = run_retail(con, path, user_id=user_id, say=lambda m: IMPORT_JOB.update(step=m))
-        IMPORT_JOB.update(done=f"Imported {n:,} rows for REPORT_DATE {', '.join(dates)}: retrained and re-scored.")
+        IMPORT_JOB.update(done=f"Imported {n:,} rows for REPORT_DATE {', '.join(show_date(d) for d in dates)}: retrained and re-scored.")
     except Exception as e:  # shown in Settings; the previous month's data stays in place
         IMPORT_JOB.update(error=str(e)[:300])
     finally:
@@ -1736,7 +1726,7 @@ def api_awn_outcome(ref):
         if not row or not row["mobile"] or (awn.mode() == "live" and row["mobile_demo"]):
             return None  # never text a generated demo number for real
         return awn.send_sms({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
-                             "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": wf["due_date"]})["ref"]
+                             "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": show_date(wf["due_date"])})["ref"]
     result = _api_apply(workflow.on_call, workflow.get(con, wf["id"]), outcome, send_sms=sms)
     audit(con, "workflow: Awn outcome", f"{wf['CUSTOMER_NO']}: {outcome}")
     con.commit()

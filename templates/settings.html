@@ -37,7 +37,7 @@
   {% endif %}
   {% if sheets %}
   <table class="small"><thead><tr><th>REPORT_DATE imported</th><th class="num">Rows</th></tr></thead>
-    <tbody>{% for d, n in sheets|reverse %}<tr><td>{{ d }}{% if loop.first %} <span class="badge">In use</span>{% endif %}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody></table>
+    <tbody>{% for d, n in sheets|reverse %}<tr><td>{{ d|dt }}{% if loop.first %} <span class="badge">In use</span>{% endif %}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody></table>
   {% else %}<p class="small muted">No sheet imported yet: Nabd is showing synthetic demo customers.</p>{% endif %}
 </section>
 

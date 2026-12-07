@@ -588,7 +588,7 @@ for _ in range(240):
         break
     _time.sleep(0.5)
 assert not _app.IMPORT_JOB["running"] and not _app.IMPORT_JOB["error"], _app.IMPORT_JOB
-assert "1/31/2026" in _app.IMPORT_JOB["done"]
+assert "31/01/2026" in _app.IMPORT_JOB["done"]
 assert not os.listdir(os.path.join(tmp, "uploads"))                                         # upload file removed
 assert con.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == n_contacts               # history kept
 assert con.execute("SELECT assigned_to FROM customers WHERE CUSTOMER_NO = ?", (target,)).fetchone()[0] == owner
@@ -597,7 +597,7 @@ moved = con.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late'), prev_ti
 assert all(p == before.get(c) for c, _, p in moved if c in before), "prev_tier = last sheet's level"
 assert any(t != p for _, t, p in moved)                                                     # some risk moved
 page = risk.get("/settings").get_data(as_text=True)
-assert "Monthly Retail DATA upload" in page and "1/31/2026" in page and "12/31/2025" in page
+assert "Monthly Retail DATA upload" in page and "31/01/2026" in page and "31/12/2025" in page
 risk.post("/rescore", data={"csrf": rtok})                                                  # same sheet: keeps "last month"
 assert {c: p for c, _, p in con.execute("SELECT CUSTOMER_NO, tier, prev_tier FROM scores")} == {c: p for c, _, p in moved}
 page = lead.get("/alerts?tiers=all").get_data(as_text=True)
@@ -608,7 +608,7 @@ page = lead.get("/").get_data(as_text=True)
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
 assert "First sheet" not in page and page.count('class="chart sm"') == 2 and "First sheet: no trend yet" not in page
 assert sum(bool(re.search(r'class="delta d-(good|bad|flat)"', b)) for _, b in kpi_blocks) >= 5
-assert all("vs <span dir=\"ltr\">12/31/2025</span>" in b for _, b in kpi_blocks if 'class="delta d-' in b and "d-none" not in b)
+assert all("vs <span dir=\"ltr\">31/12/2025</span>" in b for _, b in kpi_blocks if 'class="delta d-' in b and "d-none" not in b)
 st = _ins.sheet_stats(con)
 assert [x["report"] for x in st] == ["12/31/2025", "1/31/2026"]
 late_now = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 0").fetchone()[0]
@@ -1114,11 +1114,11 @@ with app.test_request_context():
     from flask import render_template_string  # noqa: E402
     assert render_template_string("{{ x }}", x="Other Loans") == "Credit Card Loans"
 
-# 38. One date format on every screen: MM/DD/YYYY (the sheet's order), HH:MM when there is a time.
+# 38. One date format on every screen: DD/MM/YYYY, HH:MM when there is a time.
 from datetime import datetime as _dtm  # noqa: E402
-assert app_mod.show_date("2026-12-06") == "12/06/2026" and app_mod.show_date("2026-12-06T14:04:16") == "12/06/2026 14:04"
-assert app_mod.show_date("12/31/2025") == "12/31/2025" and app_mod.show_date("1/5/2026") == "01/05/2026"
-assert app_mod.show_date(_d(2026, 12, 10)) == "12/10/2026" and app_mod.show_date(_dtm(2026, 1, 2, 3, 4)) == "01/02/2026 03:04"
+assert app_mod.show_date("2026-12-06") == "06/12/2026" and app_mod.show_date("2026-12-06T14:04:16") == "06/12/2026 14:04"
+assert app_mod.show_date("12/31/2025") == "31/12/2025" and app_mod.show_date("1/5/2026") == "05/01/2026"            # sheet m/d/yyyy in
+assert app_mod.show_date(_d(2026, 12, 10)) == "10/12/2026" and app_mod.show_date(_dtm(2026, 1, 2, 3, 4)) == "02/01/2026 03:04"
 assert app_mod.show_date(None) is None and app_mod.show_date("not a date") == "not a date"
 for url in ("/", "/alerts", "/followups", "/calendar", "/settings?tab=audit"):
     html = client_for("risk1")[0].get(url).get_data(as_text=True)

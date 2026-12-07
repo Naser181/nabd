@@ -88,7 +88,7 @@ def check_sheet(con, report):
         else:
             continue
         con.execute("UPDATE followups SET status = 'closed', result = ?, closed_at = ?, closed_by = NULL, note = ? WHERE id = ?",
-                    (result, _now(), f"Monthly sheet, REPORT_DATE {report:%m/%d/%Y}", fid))
+                    (result, _now(), f"Monthly sheet, REPORT_DATE {report:%d/%m/%Y}", fid))
         counts[result] = counts.get(result, 0) + 1
     return counts
 

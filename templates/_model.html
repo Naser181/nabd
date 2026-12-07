@@ -2,7 +2,7 @@
   <div class="eyebrow">Machine learning · trained, tested, calibrated</div>
   <h1>{{ t('The early-warning model') }}</h1>
   {% if meta and meta.kind == 'snapshot' %}
-  <p>Trained on the Retail DATA sheet ({{ meta.report_date }}). The sheet is one date, so the model learns what clients who have just slipped into early arrears (1–29 days past due) look like, then scores every client who is still up to date by how closely they match. It is tested on clients it never saw and compared with a simple benchmark.</p>
+  <p>Trained on the Retail DATA sheet ({{ meta.report_date|dt }}). The sheet is one date, so the model learns what clients who have just slipped into early arrears (1–29 days past due) look like, then scores every client who is still up to date by how closely they match. It is tested on clients it never saw and compared with a simple benchmark.</p>
   {% else %}
   <p>Nabd trains several models on past months, tests each on the most recent months it never saw, and deploys the winner with calibrated probabilities. It predicts whether a customer who is up to date today will miss a payment within the next 60 days.</p>
   {% endif %}
@@ -69,7 +69,7 @@
     <table>
       <tbody>
       <tr><td>Trained</td><td>{{ meta.trained_at|dt }}</td></tr>
-      <tr><td>Data</td><td>{{ meta.data_source }} · {{ meta.months[0] }} to {{ meta.months[1] }}</td></tr>
+      <tr><td>Data</td><td>{{ meta.data_source }} · {{ meta.months[0]|dt }} to {{ meta.months[1]|dt }}</td></tr>
       {% if meta.kind == 'snapshot' %}
       <tr><td>Training rows</td><td>{{ '{:,}'.format(meta.rows) }} financed clients under 30 days past due, {{ '{:,}'.format(meta.events) }} in early arrears ({{ '%.1f'|format(meta.base_rate * 100) }}%)</td></tr>
       <tr><td>Test</td><td>{{ meta.oot_months|join(', ') }} ({{ '{:,}'.format(w.rows) }} clients, {{ w.events }} in early arrears)</td></tr>

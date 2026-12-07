@@ -119,6 +119,22 @@ def parse_date(v):
         return None
 
 
+def show_date(v):
+    """Every date on screen in one format: DD/MM/YYYY, plus HH:MM when it has a time.
+    Takes a date, a datetime, an ISO string (stored timestamps) or a sheet date (m/d/yyyy or an Excel serial)."""
+    if not v:
+        return v
+    if isinstance(v, str):
+        s = v.strip()
+        try:
+            v = datetime.fromisoformat(s) if len(s) > 10 else date.fromisoformat(s)
+        except ValueError:
+            v = parse_date(s)
+            if not v:
+                return s
+    return v.strftime("%d/%m/%Y %H:%M" if isinstance(v, datetime) else "%d/%m/%Y")
+
+
 def sheet_date(d):
     """A date written the way the sheet writes it: m/d/yyyy."""
     return f"{d.month}/{d.day}/{d.year}" if d else ""

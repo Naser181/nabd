@@ -208,7 +208,7 @@ def build(con, alerts, meta, settings, today=None, scope=("", ())):
     for w in range(5):
         lo, hi = w * 7, w * 7 + 6
         amt = sum(r["next_amount"] for r in act if r["days_left"] is not None and lo <= r["days_left"] <= hi)
-        weeks.append((f"{(today + timedelta(days=lo)).strftime('%m/%d/%Y')}", amt))
+        weeks.append((f"{(today + timedelta(days=lo)).strftime('%d/%m/%Y')}", amt))
     # 5. Products held by alerted customers.
     ids = [r["CUSTOMER_NO"] for r in act]
     prod = {}
@@ -569,11 +569,11 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
         "prod_n": _bars(prods, lambda p: p["alerts"], _num, ptip, 170) if prods and alerts else None,
         "prod_j": _bars(prods_j, lambda p: p["exposure"], _compact, ptip, 170) if prods and exposure else None,
         "pie": pie(outcome),
-        "trend_late": line_chart([(x["report"], x["late"] / x["clients"]) for x in sheets], pct) if prev else None,
-        "trend_unpaid": line_chart([(x["report"], x["unpaid"] / x["clients"]) for x in sheets], pct) if prev else None,
+        "trend_late": line_chart([(retail.show_date(x["report"]), x["late"] / x["clients"]) for x in sheets], pct) if prev else None,
+        "trend_unpaid": line_chart([(retail.show_date(x["report"]), x["unpaid"] / x["clients"]) for x in sheets], pct) if prev else None,
     }
     tables = {
-        "trend": [(x["report"], f"{x['clients']:,}", pct(x["late"] / x["clients"]), pct(x["unpaid"] / x["clients"])) for x in sheets],
+        "trend": [(retail.show_date(x["report"]), f"{x['clients']:,}", pct(x["late"] / x["clients"]), pct(x["unpaid"] / x["clients"])) for x in sheets],
         "branches": [(b["name"] or NO_BRANCH, b["name"], f"{b['high']:,}", f"{b['medium']:,}", f"{b['exposure']:,.0f}",
                       f"{b['unpaid']:,}", f"{b['watched']:,}") for b in by_high],
         "products": [(p["name"], f"{p['watched']:,}", f"{p['alerts']:,}", pct(p["rate"]), f"{p['exposure']:,.0f}") for p in prods],
@@ -592,7 +592,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
                           {"rose": "Clients past due rose from {a} to {b} of financed clients between {d1} and {d2}.",
                            "fell": "Clients past due fell from {a} to {b} of financed clients between {d1} and {d2}.",
                            "held": "Clients past due held at {b} of financed clients between {d1} and {d2}."}[word],
-                          a=pct(a_), b=pct(b_), d1=prev["report"], d2=latest["report"]))
+                          a=pct(a_), b=pct(b_), d1=retail.show_date(prev["report"]), d2=retail.show_date(latest["report"])))
     highs = sum(b["high"] for b in branches)
     lead_b = by_high[0] if by_high and by_high[0]["high"] else None
     b_share = lead_b["high"] / highs if lead_b else 0
