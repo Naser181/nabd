@@ -405,6 +405,39 @@ def _sent_to_branch(con, action_id, wf, user_id):
                 "AND source_type = 'action' AND source_id = ?", (now(), user_id, action_id))
 
 
+def _sms_then_due_check(con, action_id, wf, user_id):
+    """No answer: the SMS has gone and core banking checks the payment on the due date. Awn's "call again" task for the
+    client would contradict that, so it closes (a collector's own tasks stay)."""
+    con.execute("UPDATE action_log SET next_step = ? WHERE id = ?",
+                (f"SMS sent ({wf['sms_ref'] or 'reminder'}); core banking checks the payment on the due date, "
+                 f"{show_date(wf['due_date'])}", action_id))
+    con.execute("UPDATE followups SET status = 'closed', result = 'superseded', closed_at = ?, closed_by = ?, "
+                "note = 'Replaced by the due-date payment check' WHERE status = 'open' AND kind = 'retry' "
+                "AND source_type = 'action' AND CUSTOMER_NO = ?", (now(), user_id, wf["CUSTOMER_NO"]))
+
+
+def no_answers_to_due_check(con):
+    """Awn's no-answer calls from before the workflow: each client's installment gets its SMS-then-due-date workflow,
+    with the SMS already sent (none is sent again). Run by the daily job; safe to repeat. Returns how many clients."""
+    moved, aid = 0, awn_user(con)
+    for a in con.execute("""SELECT a.id, a.CUSTOMER_NO, a.due_date, a.amount, a.ref, c.BRANCH_CODE,
+                                   (SELECT s.ref FROM action_log s WHERE s.channel = 'sms' AND s.CUSTOMER_NO = a.CUSTOMER_NO
+                                     AND s.due_date = a.due_date ORDER BY s.id DESC LIMIT 1) AS sms_ref
+                            FROM action_log a JOIN customers c ON c.CUSTOMER_NO = a.CUSTOMER_NO
+                            WHERE a.channel = 'call' AND a.outcome = 'no_answer' AND NOT EXISTS (
+                                SELECT 1 FROM workflows w WHERE w.CUSTOMER_NO = a.CUSTOMER_NO AND w.due_date = a.due_date)
+                            ORDER BY a.id DESC""").fetchall():
+        wf = workflow.start(con, a["CUSTOMER_NO"], a["due_date"], a["amount"], a["BRANCH_CODE"], a["ref"])
+        if wf:  # the latest call per installment opens it; older calls for the same installment just point to it
+            workflow.on_call(con, wf, "no_answer", send_sms=lambda ref=a["sms_ref"]: ref)
+            moved += 1
+    for a in con.execute("""SELECT a.id, w.* FROM action_log a JOIN workflows w ON w.CUSTOMER_NO = a.CUSTOMER_NO
+                            AND w.due_date = a.due_date WHERE a.channel = 'call' AND a.outcome = 'no_answer'
+                            AND w.channel = 'sms' AND a.next_step NOT LIKE 'SMS sent (%'""").fetchall():
+        _sms_then_due_check(con, a["id"], a, aid)
+    return moved
+
+
 def handoffs_to_branch(con, today=None):
     """Awn hand-offs still open from before the workflow (a colleague was to call back): each becomes a branch task in
     Appian. Run by the daily job; safe to repeat. Returns how many moved."""
@@ -446,7 +479,7 @@ def run_awn(con, window="tomorrow", today=None):
                     con.commit()
                     continue
                 c_out, c_act, status = AWN_OUTCOME[res["outcome"]]
-                act = _log_action(con, r, "call", status, trigger, res, res["outcome"], NEXT_STEP[res["outcome"]])
+                act = call_act = _log_action(con, r, "call", status, trigger, res, res["outcome"], NEXT_STEP[res["outcome"]])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, plan_agreed, notes) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (r["CUSTOMER_NO"], aid, now(), c_out, c_act,
                                                              int(res["outcome"] == "plan_agreed"),
@@ -468,7 +501,9 @@ def run_awn(con, window="tomorrow", today=None):
             if wf:  # the workflow moves on: paid, waiting for the due date, or a branch task in Appian
                 wf = workflow.on_call(con, wf, outcome, send_sms=lambda: sms_ref)
                 if wf["state"] == "BRANCH_TASK":
-                    _sent_to_branch(con, act, wf, aid)
+                    _sent_to_branch(con, call_act, wf, aid)
+                elif wf["channel"] == "sms":
+                    _sms_then_due_check(con, call_act, wf, aid)
                 bump(wf["state"].lower())
         except RuntimeError as e:  # Awn unreachable: log it, keep going with the next customer
             _log_action(con, r, "call", "Failed", trigger, {"mode": awn.mode()}, "failed", "Retry or call manually",
@@ -1785,6 +1820,7 @@ def run_workflow(con, today=None):
     """The daily job, in order: flag overdue branch tasks, answer branch tasks while Appian is not connected, settle installments whose due date has come, then start
     today's calls (installments due in 7 working days)."""
     moved = handoffs_to_branch(con, today)
+    no_answer = no_answers_to_due_check(con)
     overdue = workflow.sla_monitor(con, today)
     # Appian not connected yet: Nabd answers for the branch once a task is 1 working day old (workflow.demo_resolve).
     branch = workflow.demo_resolve(con, today)
@@ -1792,7 +1828,7 @@ def run_workflow(con, today=None):
     con.commit()
     # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
     calls = run_awn(con, "tomorrow", today) if workflow.is_working_day(today or date.today()) else "not a working day"
-    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, "branch_resolved": branch, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
+    summary = {"handoffs_to_branch": moved, "no_answers_to_due_check": no_answer, "branch_overdue": overdue, "branch_resolved": branch, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
     audit(con, "workflow run", json.dumps(summary), user_id=0)
     con.commit()
     return summary

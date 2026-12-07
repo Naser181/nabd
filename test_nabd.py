@@ -1297,4 +1297,27 @@ for url in ("/", "/followups?tab=awn", "/followups?tab=branch", "/followups", "/
     seen = re.sub(r"<[^>]+>", " ", client_for("risk1")[0].get(url).get_data(as_text=True))
     assert not re.search(r"(?i)demo|تجريبي", seen.replace("إرسال تجريبي", "")), url
 
+# 41. No answer -> SMS -> core banking checks the payment on the due date (new calls and earlier ones).
+nc = connect()
+cid41 = nc.execute("SELECT CUSTOMER_NO FROM customers LIMIT 1").fetchone()[0]
+nc.execute("DELETE FROM workflows WHERE CUSTOMER_NO = ?", (cid41,))
+def _act(channel, outcome, ref):
+    return nc.execute("INSERT INTO action_log (CUSTOMER_NO, at, channel, status, trigger, due_date, amount, outcome, next_step, ref, mode) "
+                      "VALUES (?, '2026-12-01T10:00:00', ?, 'No answer', 't', '2026-12-03', 90, ?, 'Kind SMS sent if funds are short; collector follows up', ?, 'simulation')",
+                      (cid41, channel, outcome, ref)).lastrowid
+c_old, c_new = _act("call", "no_answer", "CALL-41a"), _act("call", "no_answer", "CALL-41b")
+_act("sms", "sent", "SMS-41")
+nc.execute("INSERT INTO followups (CUSTOMER_NO, kind, due_date, created_at, source_type, source_id) VALUES (?, 'retry', '2026-12-03', '2026-12-01', 'action', ?)", (cid41, c_new))
+nc.commit()
+assert app_mod.no_answers_to_due_check(nc) == 1 and app_mod.no_answers_to_due_check(nc) == 0       # one per installment, once
+w41 = nc.execute("SELECT * FROM workflows WHERE CUSTOMER_NO = ? AND due_date = '2026-12-03'", (cid41,)).fetchone()
+assert (w41["state"], w41["channel"], w41["sms_ref"], w41["call_ref"]) == ("WAITING_DUE_DATE", "sms", "SMS-41", "CALL-41b")  # no second SMS
+steps = [r[0] for r in nc.execute("SELECT next_step FROM action_log WHERE id IN (?, ?)", (c_old, c_new))]
+assert all(x == "SMS sent (SMS-41); core banking checks the payment on the due date, 03/12/2026" for x in steps), steps
+assert nc.execute("SELECT status, result FROM followups WHERE source_id = ? AND kind = 'retry'", (c_new,)).fetchone()[:] == ("closed", "superseded")
+W.payment_status = lambda wf: (False, "test")
+assert W.evaluate_due(nc, _d(2026, 12, 3))["NOT_PAID"] >= 1 and W.get(nc, w41["id"])["state"] == "NOT_PAID"     # checked on the due date
+nc.execute("DELETE FROM workflows WHERE CUSTOMER_NO = ?", (cid41,)); nc.execute("DELETE FROM action_log WHERE ref LIKE '%-41%'"); nc.commit()
+assert "no_answers_to_due_check" in app_mod.run_workflow(connect(), _d(2026, 12, 11))
+
 print("All Nabd checks passed.")
