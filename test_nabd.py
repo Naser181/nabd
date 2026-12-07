@@ -890,7 +890,7 @@ assert S2["kept_rate"] == 0.5 and S2["plans_ok"] == 1 and S2["plans_broken"] == 
 assert S2["due_today"] == con.execute("SELECT COUNT(*) FROM followups WHERE status = 'open' AND due_date = ?", (day(0),)).fetchone()[0]
 for tab in ("today", "upcoming", "closed", "awn"):                                           # sub-tabs and tiles render
     page = lead.get(f"/followups?tab={tab}").get_data(as_text=True)
-    assert all(x in page for x in ("Promise-kept rate", "Average days to close", "Plans on track", "Awn calls (simulated)",
+    assert all(x in page for x in ("Promise-kept rate", "Average days to close", "Plans on track", "Awn calls",
                                    'class="tabs"', 'class="filter-bar"')), tab
     assert ">50%<" in page, tab
 page = lead.get("/followups?tab=closed").get_data(as_text=True)
@@ -995,7 +995,7 @@ con.commit()
 # Arabic labels on the Follow-up tab.
 lead.get("/lang/ar?next=/followups")
 page = lead.get("/followups").get_data(as_text=True)
-assert all(x in page for x in (">المتابعة<", "نسبة الوفاء بالوعود", "مكالمات عون (محاكاة)", "متوسط أيام الإغلاق", "تصدير (CSV)")), "Arabic"
+assert all(x in page for x in (">المتابعة<", "نسبة الوفاء بالوعود", "مكالمات عون", "متوسط أيام الإغلاق", "تصدير (CSV)")), "Arabic"
 lead.get("/lang/en?next=/followups")
 
 # 30. Appearance: Light by default, Dark as a per-user choice in Settings -> Appearance (every role).
@@ -1200,7 +1200,10 @@ assert anon.post("/api/awn/calls/NOPE/outcome", json={"outcome": "paid"}, header
 assert anon.get("/api/nabd/analytics").status_code == 401 and anon.get("/api/nabd/analytics", headers=tok_hdr).get_json()["overall"]["total"] == 8
 assert client_for("risk1")[0].get("/api/nabd/analytics").status_code == 200
 page = client_for("lead1")[0].get("/followups?tab=branch").get_data(as_text=True)
-assert "Branch tasks (Appian)" in page and "Deadline (2 working days)" in page
+assert "Appian branch tasks" in page and "Deadline (2 working days)" in page
+for url in ("/followups?tab=awn", "/followups?tab=branch", "/followups", "/settings"):          # no "simulation" wording on screen
+    shown_txt = re.sub(r"<[^>]+>", " ", client_for("risk1")[0].get(url).get_data(as_text=True)).lower()
+    assert "simulat" not in shown_txt and "محاكاة" not in shown_txt, url
 assert "Nabd risk analysis: payment commitment" in client_for("risk1")[0].get("/insights").get_data(as_text=True)
 wcon.execute("DELETE FROM workflows"); wcon.commit()
 assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a working day"                # Friday: no calls

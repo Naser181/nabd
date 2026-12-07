@@ -1431,7 +1431,7 @@ def actions_run():
     window = "week" if request.form.get("window") == "week" else "tomorrow"
     counts = run_awn(con, window)
     made = con.execute("SELECT COUNT(*) FROM followups WHERE status = 'open'").fetchone()[0]
-    flash(f"Awn ({awn.mode()}) finished: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items())
+    flash("Awn finished: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items())
                                               or "no customers to contact in this window") + f". Open follow-ups: {made:,}.")
     # From the Follow-up empty state: land on the tasks it just created
     return redirect(url_for("followups_page", tab="today" if request.form.get("next") == "followups" else "awn"))
@@ -1478,7 +1478,7 @@ def awn_settings():
     elif action == "clear":
         awn.clear_config()
         audit(con, "Awn connection removed")
-        flash("Awn connection removed: back to simulation mode.")
+        flash("Awn connection removed: Awn is not connected to the call centre.")
     else:
         abort(400)
     con.commit()

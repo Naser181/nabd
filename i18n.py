@@ -136,7 +136,7 @@ AR = {
     "Second opinion on every risk decision and ML model: agree, review or disagree":
         "رأي ثانٍ في كل قرار مخاطر ونموذج: موافقة أو مراجعة أو عدم موافقة",
     "Every sign-in, view, contact, override and settings change": "كل تسجيل دخول واطلاع وتواصل وتعديل وتغيير في الإعدادات",
-    "Upload and import": "رفع واستيراد", "Connect Awn": "ربط عون", "Disconnect (back to simulation)": "فصل الربط (العودة إلى المحاكاة)",
+    "Upload and import": "رفع واستيراد", "Connect Awn": "ربط عون", "Disconnect": "فصل الربط",
     "Save key": "حفظ المفتاح", "Test connection": "اختبار الاتصال", "Remove saved key": "حذف المفتاح المحفوظ",
     "Save settings": "حفظ الإعدادات", "Re-score all customers now": "إعادة تقييم جميع العملاء الآن",
     "Tiers": "مستويات المخاطر", "Signal thresholds": "عتبات المؤشرات", "Contact rules": "قواعد التواصل",
@@ -158,7 +158,7 @@ AR = {
     "Save digest settings": "حفظ إعدادات الملخص",
     # Action Log, model, Eval Agent
     "What we did, and what customers told us": "ما قمنا به، وما أخبرنا به العملاء", "Run Awn now": "تشغيل عون الآن",
-    "Run Awn": "تشغيل عون", "simulation": "محاكاة", "Mark handled": "تمت المعالجة",
+    "Run Awn": "تشغيل عون", "demo": "تجريبي", "Not connected yet.": "غير مرتبط بعد.", "Mark handled": "تمت المعالجة",
     "Train the model": "تدريب النموذج", "Retrain now": "إعادة التدريب الآن", "The early-warning model": "نموذج الإنذار المبكر",
     "Is each output right?": "هل كل نتيجة صحيحة؟",
     # Follow-up tab
@@ -181,7 +181,7 @@ AR = {
     "Due today or overdue, overdue first": "المستحقة اليوم أو المتأخرة، والمتأخرة أولًا",
     "Open follow-ups due after today": "مهام المتابعة المفتوحة المستحقة بعد اليوم",
     "Closed in the last 30 days, with their results": "المغلقة خلال آخر 30 يومًا، مع نتائجها",
-    "Awn calls (simulated)": "مكالمات عون (محاكاة)", "Export (CSV)": "تصدير (CSV)",
+    "Awn calls": "مكالمات عون", "Export (CSV)": "تصدير (CSV)",
     "Download this follow-up list as CSV. The export is recorded in the audit log.":
         "تنزيل قائمة المتابعة هذه بصيغة CSV. تُسجَّل عملية التصدير في سجل التدقيق.",
     "Task": "المهمة", "Due date": "تاريخ الاستحقاق", "Action": "الإجراء", "Result": "النتيجة", "Past due": "متأخر السداد",
@@ -190,14 +190,14 @@ AR = {
     "A follow-up is created when a call outcome is logged (promise, no answer, plan, escalation) or when Awn calls a client. Neither has happened since this Retail DATA sheet was loaded, so every list is empty.": "تُنشأ مهمة المتابعة عند تسجيل نتيجة اتصال (وعد، لا رد، خطة، تصعيد) أو عندما يتصل عون بالعميل. لم يحدث أي منهما منذ تحميل كشف البيانات هذا، لذا جميع القوائم فارغة.",
     "clients are High or Medium and waiting for a first contact.": "عميلاً بمستوى مرتفع أو متوسط بانتظار أول تواصل.",
     "Awn last ran on": "آخر تشغيل لعون في", "Awn has not run yet.": "لم يعمل عون بعد.",
-    "Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Simulated: no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. محاكاة: لا تُجرى مكالمات حقيقية.",
+    "Awn calls the clients whose installment is due, and every outcome becomes a follow-up here. Awn is not connected to the call centre yet, so no real calls are made.": "يتصل عون بالعملاء المستحق قسطهم، وتصبح كل نتيجة مهمة متابعة هنا. عون غير مرتبط بمركز الاتصال بعد، لذا لا تُجرى مكالمات حقيقية.",
     "Credit risk cannot log calls; collectors and team leads create follow-ups from the Alerts list.": "لا يمكن لإدارة مخاطر الائتمان تسجيل المكالمات؛ ينشئ المحصلون وقادة الفرق مهام المتابعة من قائمة التنبيهات.",
     "Open my call list": "فتح قائمة اتصالاتي",
-    "Branch tasks (Appian)": "مهام الفروع (Appian)", "Branch tasks": "مهام الفروع", "Deadline (2 working days)": "المهلة (يوما عمل)",
+    "Appian branch tasks": "مهام الفروع في Appian", "Deadline (2 working days)": "المهلة (يوما عمل)",
     "Clients Awn handed to their branch: 2 working days to resolve in Appian": "عملاء حوّلهم عون إلى فروعهم: يوما عمل للحل في Appian",
     "When a client asks for a person, agrees a plan or declines on Awn's call, Nabd sends a task to the client's branch in Appian. The branch has 2 working days to resolve it: reschedule, change the due date, postpone, a grace period of up to 15 days, or paid; otherwise it closes as not paid.":
         "عندما يطلب العميل التحدث إلى موظف، أو يتفق على خطة، أو يرفض خلال مكالمة عون، يرسل نبض مهمة إلى فرع العميل في Appian. للفرع يوما عمل لحلها: إعادة جدولة، أو تغيير تاريخ الاستحقاق، أو تأجيل، أو فترة سماح حتى 15 يومًا، أو دفع؛ وإلا تُغلق كغير مدفوعة.",
-    "Appian is simulated": "Appian في وضع المحاكاة", "team leads and credit risk can close tasks here to show the flow.": "يمكن لقادة الفرق وإدارة مخاطر الائتمان إغلاق المهام هنا لعرض سير العمل.",
+    "Appian is not connected yet": "Appian غير مرتبط بعد", "team leads and credit risk can close tasks here to show the flow.": "يمكن لقادة الفرق وإدارة مخاطر الائتمان إغلاق المهام هنا لعرض سير العمل.",
     "Action taken": "تم اتخاذ إجراء", "Not paid": "لم يدفع", "Grace days": "أيام السماح", "Grace days (up to 15)": "أيام السماح (حتى 15)",
     "Open in Appian": "افتح في Appian", "Close the branch task for": "إغلاق مهمة الفرع للعميل", "days": "أيام",
     "No branch tasks yet. They appear when Awn hands a client to their branch.": "لا توجد مهام فروع بعد. تظهر عندما يحوّل عون عميلًا إلى فرعه.",

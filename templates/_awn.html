@@ -1,16 +1,16 @@
-{# Follow-up -> Awn calls (simulated): formerly the Action Log page. #}
+{# Follow-up -> Awn calls: formerly the Action Log page. #}
 {% set OUT = {"promise_to_pay": "Promise to pay", "plan_agreed": "Plan agreed", "transferred": "Transferred to a person",
               "declined": "Declined support", "no_answer": "No answer", "sent": "Reminder sent", "failed": "Failed"} %}
 {% set OUT_CLS = {"promise_to_pay": "v-agree", "plan_agreed": "v-agree", "transferred": "v-disagree", "declined": "v-review",
                   "no_answer": "v-review", "sent": "v-agree", "failed": "v-disagree"} %}
 <section class="card awn-intro" tabindex="0" data-tip="{{ t('Every call and SMS by Awn, what customers said, and the solutions given') }}">
-  <div class="eyebrow">{{ t('Awn calls (simulated)') }} · Nabd + Awn</div>
+  <div class="eyebrow">{{ t('Awn calls') }} · Nabd + Awn</div>
   <h2>{{ t('What we did, and what customers told us') }}</h2>
   <p>The day before an installment is due (or on the report date when an installment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
 </section>
 
 {% if mode == 'simulation' %}
-<p class="note"><b>Simulation mode.</b> Awn isn't connected yet, so no real call or SMS is made: outcomes are generated to demonstrate the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
+<p class="note"><b>{{ t('Not connected yet.') }}</b> Awn isn't linked to the call centre, so no real call or SMS is made: outcomes are generated to demonstrate the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
 {% endif %}
 
 <div class="tiles">
@@ -29,7 +29,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="choice-line"><input type="radio" name="window" value="tomorrow" checked> Due in 7 working days, on {{ due_by|dt }} ({{ preview.tomorrow }} customer{{ 's' if preview.tomorrow != 1 }})</label>
     <label class="choice-line"><input type="radio" name="window" value="week"> Demo: due in the next 7 days ({{ preview.week }} customer{{ 's' if preview.week != 1 }})</label>
-    <button>{{ t('Run Awn') }}{{ ' (' ~ t('simulation') ~ ')' if mode == 'simulation' }}</button>
+    <button>{{ t('Run Awn') }}</button>
   </form>
 </section>
 {% endif %}
@@ -45,7 +45,7 @@
   <tbody>
   {% for a in rows %}
   <tr class="{{ 'row-high' if a.status == 'Awaiting human' }}">
-    <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">simulated</div>{% endif %}</td>
+    <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">{{ t('demo') }}</div>{% endif %}</td>
     <td class="nowrap"><a href="{{ url_for('customer', cid=a.CUSTOMER_NO) }}">{{ a.CUSTOMER_NO }}</a><div class="small muted">{{ a.CUSTOMER_NAME1 }}</div></td>
     <td class="small">{{ a.trigger|dt_text }}</td>
     <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}SMS{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>
@@ -62,7 +62,7 @@
         <input name="note" maxlength="500" placeholder="What was agreed" aria-label="Note">
         <button class="secondary">{{ t('Mark handled') }}</button>
       </form>
-      {% elif a.status == 'Handled' %}{{ a.handled_note or 'Handled' }}{% elif a.status == 'Sent to branch' %}{{ a.next_step|dt_text }} · <a href="{{ url_for('followups_page', tab='branch') }}">{{ t('Branch tasks') }}</a>{% else %}{{ a.next_step }}{% endif %}</td>
+      {% elif a.status == 'Handled' %}{{ a.handled_note or 'Handled' }}{% elif a.status == 'Sent to branch' %}{{ a.next_step|dt_text }} · <a href="{{ url_for('followups_page', tab='branch') }}">{{ t('Appian branch tasks') }}</a>{% else %}{{ a.next_step }}{% endif %}</td>
   </tr>
   {% else %}
   <tr><td colspan="8" class="muted">No actions yet.{% if user.role in ('lead', 'risk') %} Use "Run Awn now" above.{% endif %}</td></tr>
