@@ -820,3 +820,50 @@ svg.chart.pie path { transform-box: view-box; transform-origin: 0 0; animation: 
 svg.chart.pie path:nth-of-type(2) { animation-delay: .08s; } svg.chart.pie path:nth-of-type(3) { animation-delay: .16s; }
 svg.chart.pie path:nth-of-type(4) { animation-delay: .24s; }
 .pie-legend li > * { animation: fade-in .4s var(--ease-out-quart) .3s both; }
+
+/* ---------- Dashboard: early-warning results (one 100% bar, then one thin bar per channel) ----------
+   Paid / Action taken / Not paid, validated with the dataviz checks (adjacent pairs, CVD and normal vision):
+   dark on #1A1A22 #2FA8A8 / #6A82E6 / #DC5028 (CVD ΔE >= 13.3, normal >= 16.5); light on #FFFFFF #00A3A3 / #4A6CD4 /
+   #C6311D (CVD >= 17.3, normal >= 19.0). Every part also has its word in the legend, the tip and the table. */
+:root { --wf-paid: #2FA8A8; --wf-action: #6A82E6; --wf-notpaid: var(--chart-high);
+        --wf-ink-paid: #0B0B0B; --wf-ink-action: #0B0B0B; --wf-ink-notpaid: #FFFFFF; }
+:root[data-theme="light"] { --wf-paid: var(--chart-good); --wf-action: #4A6CD4; --wf-ink-action: #FFFFFF; }
+.wf-top { display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); gap: var(--s5); align-items: center; margin-top: var(--s3); }
+.wf-hero { display: flex; flex-direction: column; line-height: 1.15; border-radius: var(--r-sm); }
+.wf-hero b { font-size: 3rem; font-weight: 700; letter-spacing: -.03em; color: var(--text); }
+.wf-hero span { font-size: .9rem; font-weight: 600; color: var(--text-soft); }
+.wf-hero small { font-size: .78rem; color: var(--text-muted); }
+.wf-main { min-width: 0; }
+.wf-svg { display: block; overflow: visible; }
+.wf-parts { transform-box: fill-box; transform-origin: left center; animation: growx .4s var(--ease-out-quart) both; }
+.wf-paid { fill: var(--wf-paid); } .wf-action { fill: var(--wf-action); } .wf-notpaid { fill: var(--wf-notpaid); }
+.wf-gap { fill: var(--surface-solid); }
+.wf-hitbox { fill: transparent; }
+.wf-hit { outline: none; transition: opacity .15s; }
+.wf-svg:has(.wf-parts .wf-hit:hover) .wf-parts .wf-hit:not(:hover) { opacity: .55; }
+.wf-hit:focus-visible .wf-hitbox { stroke: var(--focus); stroke-width: 2; }
+.wf-bracket { stroke: var(--text-muted); stroke-width: 1; }
+.wf-in { font-size: 13px; font-weight: 700; pointer-events: none; }
+.wf-in-paid { fill: var(--wf-ink-paid); } .wf-in-action { fill: var(--wf-ink-action); } .wf-in-notpaid { fill: var(--wf-ink-notpaid); }
+.wf-legend { list-style: none; padding: 0; }
+.wf-key { display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; border-radius: 3px; vertical-align: -1px; }
+.wf-k-paid { background: var(--wf-paid); } .wf-k-action { background: var(--wf-action); } .wf-k-notpaid { background: var(--wf-notpaid); }
+.wf-chips { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; margin: var(--s3) 0 0; padding: 0; }
+.wf-chips li { padding: 3px 10px; font-size: .8rem; color: var(--text-soft); border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-raised); transition: border-color .15s; }
+.wf-chips li:hover, .wf-chips li:focus-visible { border-color: var(--border-strong); }
+.wf-chips b { color: var(--text); }
+.wf-rows { display: grid; gap: 2px; }
+.wf-row { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr) 4.5em 3.5em; align-items: center; gap: var(--s3); }
+.wf-ch { font-size: .85rem; color: var(--text-soft); }
+.wf-n { font-size: .8rem; color: var(--text-muted); text-align: end; font-variant-numeric: tabular-nums; }
+.wf-c { font-size: .9rem; color: var(--text); text-align: end; font-variant-numeric: tabular-nums; }
+.wf-none { grid-column: span 3; }
+.wf-line { margin: 0 0 var(--s2); }
+.wf-summary { margin: 0 0 var(--s3); color: var(--text-soft); }
+@media (max-width: 640px) {
+  .wf-top { grid-template-columns: 1fr; gap: var(--s3); }
+  .wf-row { grid-template-columns: minmax(0, 1fr) 3em 3em; }
+  .wf-ch { grid-column: 1 / -1; }
+  .wf-none { grid-column: 1 / -1; }
+}

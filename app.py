@@ -118,7 +118,7 @@ def db():
 
 
 DEMO_TIP = "Demo number (070 is not issued in Jordan): replace with the core system's mobile before going live"
-app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
+app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, CHANNELS=workflow.CHANNELS, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
                              FU_RESULTS=followups.RESULTS)
 app.jinja_env.filters["fromjson"] = lambda s: json.loads(s) if s else []
 # Product names as the bank wants them shown. Display only: the stored sheet and the model keep the original SUB_TYPE,
@@ -675,7 +675,7 @@ def dashboard():
     s, fu = load_settings(con), followups.stats(con, where, args, today)
     if executive:
         bi = insights.executive(con, rows, s, fu, where, args, keep={k: v for k, v in filt.items() if v})
-        return render_template("dashboard.html", bi=bi, fu=fu, scored_at=_scored_at(con),
+        return render_template("dashboard.html", bi=bi, fu=fu, scored_at=_scored_at(con), wfa=workflow.analytics(con),
                                roi=_roi_data(con) if s.get("roi_confirmed") else None)  # placeholders stay on Insights
     alerts = [r for r in rows if r["tier"] in ("High", "Medium")]
     open_alerts = [r for r in alerts if r["status"] not in ("Plan agreed", "Monitoring", "Resolved")]
@@ -881,7 +881,8 @@ def customer(cid):
         new_lender=con.execute('SELECT probability, band FROM retail_scores WHERE "CUSTOMER_NO" = ? AND is_new = 1 '
                                'ORDER BY rowid DESC LIMIT 1', (cid,)).fetchone(),
         jev_on=bool(evalagent.jev_key()), rule_tier=scoring.tier_for(sc["p_rule"], s) if sc and sc["in_scope"] else None,
-        control=scoring.in_control(cid, s))
+        control=scoring.in_control(cid, s),
+        workflows=con.execute("SELECT * FROM workflows WHERE CUSTOMER_NO = ? ORDER BY due_date DESC LIMIT 3", (cid,)).fetchall())
 
 
 @app.post("/customer/<cid>/contact")
@@ -1351,8 +1352,10 @@ def followups_page():
         ctx = {"rows": con.execute(
             "SELECT w.*, c.CUSTOMER_NAME1, c.BRANCH_NAME FROM workflows w JOIN customers c ON c.CUSTOMER_NO = w.CUSTOMER_NO "
             "WHERE w.channel = 'branch' AND (w.state = 'BRANCH_TASK' OR w.closed_at >= ?)" + where +
-            " ORDER BY w.state != 'BRANCH_TASK', w.sla_breached DESC, w.sla_deadline LIMIT 500",
+            " ORDER BY w.state != 'BRANCH_TASK', w.sla_breached DESC, CASE WHEN w.state = 'BRANCH_TASK' THEN w.sla_deadline END, "
+            "w.closed_at DESC LIMIT 500",
             ((today - timedelta(days=30)).isoformat(), *args)).fetchall(), "appian_mode": workflow.mode("appian"),
+            "wfb": workflow.analytics(con)["by_channel"].get(workflow.CHANNELS["branch"]),
             "actions": workflow.ACTIONS, "max_grace": workflow.MAX_GRACE}
     else:
         ctx = {"rows": _followup_rows(con, tab, where, args, today)}
@@ -1759,7 +1762,8 @@ def api_analytics():
 @app.post("/workflow/<int:wid>/resolve")
 @login_required("lead", "risk")
 def workflow_resolve(wid):
-    """While Appian is simulated, a team lead or credit risk can close a branch task here to show the flow."""
+    """While Appian is not connected, a team lead or credit risk can close a branch task here (the daily job also gives a
+    demo branch answer once a task is 1 working day old: workflow.demo_resolve)."""
     if workflow.mode("appian") == "live":
         abort(403, "Branch tasks are resolved in Appian.")
     con = db()
@@ -1778,15 +1782,17 @@ def workflow_resolve(wid):
 
 
 def run_workflow(con, today=None):
-    """The daily job, in order: flag overdue branch tasks, settle installments whose due date has come, then start
+    """The daily job, in order: flag overdue branch tasks, answer branch tasks while Appian is not connected, settle installments whose due date has come, then start
     today's calls (installments due in 7 working days)."""
     moved = handoffs_to_branch(con, today)
     overdue = workflow.sla_monitor(con, today)
+    # Appian not connected yet: Nabd answers for the branch once a task is 1 working day old (workflow.demo_resolve).
+    branch = workflow.demo_resolve(con, today)
     settled = workflow.evaluate_due(con, today)
     con.commit()
     # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
     calls = run_awn(con, "tomorrow", today) if workflow.is_working_day(today or date.today()) else "not a working day"
-    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
+    summary = {"handoffs_to_branch": moved, "branch_overdue": overdue, "branch_resolved_demo": branch, **{k.lower(): v for k, v in settled.items()}, "awn": calls}
     audit(con, "workflow run", json.dumps(summary), user_id=0)
     con.commit()
     return summary

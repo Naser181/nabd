@@ -157,16 +157,18 @@
   {% set o = wfa.overall %}
   {% if o %}
   <div class="tiles">
-    <div class="tile t-watch"><b>{{ '%.0f'|format(o.commitment_pct * 100) }}%</b><span>{{ t('commitment (paid + action taken)') }}</span></div>
-    <div class="tile"><b>{{ '%.0f'|format(o.paid_pct * 100) }}%</b><span>{{ t('Paid') }} ({{ '{:,}'.format(o.PAID) }})</span></div>
-    <div class="tile"><b>{{ '%.0f'|format(o.action_pct * 100) }}%</b><span>{{ t('Action taken') }} ({{ '{:,}'.format(o.ACTION_TAKEN) }})</span></div>
-    <div class="tile t-high"><b>{{ '%.0f'|format(o.not_paid_pct * 100) }}%</b><span>{{ t('Not paid') }} ({{ '{:,}'.format(o.NOT_PAID) }})</span></div>
+    <div class="tile t-watch"><b>{{ o.pct.commitment }}%</b><span>{{ t('commitment (paid + action taken)') }}</span></div>
+    <div class="tile"><b>{{ o.pct.PAID }}%</b><span>{{ t('Paid') }} ({{ '{:,}'.format(o.PAID) }})</span></div>
+    <div class="tile"><b>{{ o.pct.ACTION_TAKEN }}%</b><span>{{ t('Action taken') }} ({{ '{:,}'.format(o.ACTION_TAKEN) }})</span></div>
+    <div class="tile t-high"><b>{{ o.pct.NOT_PAID }}%</b><span>{{ t('Not paid') }} ({{ '{:,}'.format(o.NOT_PAID) }})</span></div>
   </div>
   {% for title, groups in ((t('By channel'), wfa.by_channel), (t('By branch_code'), wfa.by_branch)) %}
   <details class="table-view"{{ ' open' if loop.first }}><summary>{{ title }}</summary>
     <table><thead><tr><th>{{ title }}</th><th class="num">{{ t('Results') }}</th><th class="num">{{ t('Paid') }}</th><th class="num">{{ t('Action taken') }}</th><th class="num">{{ t('Not paid') }}</th><th class="num">{{ t('Commitment') }}</th></tr></thead>
-      <tbody>{% for k, g in groups|dictsort %}<tr><td>{{ t(k) if k else '–' }}</td><td class="num">{{ '{:,}'.format(g.total) }}</td><td class="num">{{ '%.0f'|format(g.paid_pct * 100) }}%</td><td class="num">{{ '%.0f'|format(g.action_pct * 100) }}%</td><td class="num">{{ '%.0f'|format(g.not_paid_pct * 100) }}%</td><td class="num">{{ '%.0f'|format(g.commitment_pct * 100) }}%</td></tr>{% endfor %}</tbody></table>
+      <tbody>{% for k, g in groups|dictsort %}<tr><td>{{ t(k) if k else '–' }}</td><td class="num">{{ '{:,}'.format(g.total) }}</td><td class="num">{{ g.pct.PAID }}%</td><td class="num">{{ g.pct.ACTION_TAKEN }}%</td><td class="num">{{ g.pct.NOT_PAID }}%</td><td class="num">{{ g.pct.commitment }}%</td></tr>{% endfor %}</tbody></table>
   </details>{% endfor %}
+  {% if wfa.actions %}<p class="small">{{ t('Action taken by type') }}: {% for k, a in wfa.actions.items() %}{{ t(k|replace('_', ' ')|title) }} {{ '{:,}'.format(a.n) }}{% if a.avg_grace %} ({{ t('average') }} {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}){% endif %}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+  <p class="small muted">{{ t('Whole percentages add up to 100: Not paid is rounded, Paid and Action taken share the rest, so Commitment = Paid + Action taken.') }}</p>
   {% else %}<p class="muted">{{ t('No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.') }}</p>{% endif %}
   <p class="small muted">{{ t('In progress') }}: {% for st, n in wfa.open.items() %}{{ st|replace('_', ' ')|lower }} {{ '{:,}'.format(n) }}{{ ', ' if not loop.last }}{% else %}{{ t('none') }}{% endfor %}{% if wfa.branch_overdue %} · <span class="due-urgent">{{ wfa.branch_overdue }} {{ t('branch tasks overdue') }}</span>{% endif %}.</p>
 </section>

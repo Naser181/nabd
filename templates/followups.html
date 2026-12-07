@@ -43,7 +43,9 @@
 {% endif %}
 {% if tab == 'awn' %}{% include "_awn.html" %}{% elif tab == 'branch' %}
 <p class="small muted">{{ t("When a client asks for a person, agrees a plan or declines on Awn's call, Nabd sends a task to the client's branch in Appian. The branch has 2 working days to resolve it: reschedule, change the due date, postpone, a grace period of up to 15 days, or paid; otherwise it closes as not paid.") }}
-  {% if appian_mode != 'live' %}<b>{{ t('Appian is not connected yet') }}</b>: {{ t('team leads and credit risk can close tasks here to show the flow.') }}{% endif %}</p>
+  {% if appian_mode != 'live' %}<b>{{ t('Appian is not connected yet') }}</b>: {{ t('Nabd gives the branch answer (demo) once a task is 1 working day old; team leads and credit risk can also close a task here.') }}{% endif %}</p>
+{% if wfb %}<p class="small wf-summary" tabindex="0" data-tip="{{ t('Every closed branch task, all branches: the same numbers as Insights and the Dashboard') }}"><b>{{ t('Branch results') }}</b> ({{ '{:,}'.format(wfb.total) }}):
+  {{ t('Paid') }} {{ wfb.pct.PAID }}% · {{ t('Action taken') }} {{ wfb.pct.ACTION_TAKEN }}% · {{ t('Not paid') }} {{ wfb.pct.NOT_PAID }}% · <b>{{ t('Commitment') }} {{ wfb.pct.commitment }}%</b></p>{% endif %}
 <div class="scroll">
 <table class="fu-list">
   <thead><tr><th>CUSTOMER_NO · CUSTOMER_NAME1</th><th>{{ t('Branch') }}</th><th>{{ t('Due date') }}</th><th>{{ t('Deadline (2 working days)') }}</th><th>Appian</th><th>{{ t('Result') }}</th></tr></thead>
@@ -56,12 +58,12 @@
     <td class="nowrap">{% if w.state == 'BRANCH_TASK' and w.sla_breached %}<span class="due-urgent">{{ w.sla_deadline|dt }}</span><div class="small due-urgent">{{ t('Overdue') }}</div>{% else %}{{ w.sla_deadline|dt }}{% endif %}</td>
     <td class="small nowrap" dir="ltr">{{ w.task_ref or '–' }}</td>
     <td class="small">{% if w.state != 'BRANCH_TASK' %}<span class="status {{ 'r-kept' if w.state != 'NOT_PAID' else 'r-broken' }}">{{ t({'PAID': 'Paid', 'ACTION_TAKEN': 'Action taken', 'NOT_PAID': 'Not paid'}[w.state]) }}</span>
-        {% if w.action_type %}<div>{{ w.action_type|replace('_', ' ')|title }}{% if w.grace_days %} · {{ w.grace_days }} {{ t('days') }}{% endif %}</div>{% endif %}
+        {% if w.action_type and w.action_type != 'PAID' %}<div>{{ t(w.action_type|replace('_', ' ')|title) }}{% if w.grace_days %} · {{ w.grace_days }} {{ t('days') }}{% endif %}</div>{% elif w.action_type %}<div>{{ t('at the branch') }}</div>{% endif %}
         <div class="muted">{{ w.resolved_by or '' }} · {{ w.closed_at|dt }}</div>
       {% elif appian_mode != 'live' and user.role in ('lead', 'risk') %}
       <form method="post" action="{{ url_for('workflow_resolve', wid=w.id) }}" class="fu-actions" aria-label="{{ t('Close the branch task for') }} {{ w.CUSTOMER_NO }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <select name="action_type" aria-label="{{ t('Action taken') }}">{% for a in actions %}<option value="{{ a }}">{{ a|replace('_', ' ')|title }}</option>{% endfor %}</select>
+        <select name="action_type" aria-label="{{ t('Action taken') }}">{% for a in actions %}<option value="{{ a }}">{{ t(a|replace('_', ' ')|title) }}</option>{% endfor %}</select>
         <input name="grace_days" type="number" min="1" max="{{ max_grace }}" placeholder="{{ t('Grace days') }}" aria-label="{{ t('Grace days (up to 15)') }}">
         <button name="outcome" value="ACTION_TAKEN">{{ t('Action taken') }}</button>
         <button name="outcome" value="NOT_PAID" class="secondary">{{ t('Not paid') }}</button>

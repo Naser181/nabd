@@ -359,6 +359,30 @@ AR.update({
         "عملاؤك. يراقب نبض العملاء الملتزمين وينبهك عند تغيّر أنماط سدادهم، لتساعدهم قبل أن يفوتهم قسط.",
     "Open alerts whose next payment falls inside the urgent window.": "التنبيهات المفتوحة التي يقع قسطها القادم ضمن الفترة العاجلة.",
     "Nothing urgent right now.": "لا شيء عاجل الآن.",
+    # Early-warning workflow results: dashboard card, Insights, Appian branch tasks, client page
+    "Workflow": "مسار المتابعة",
+    "The early-warning workflow for this client: Awn call, SMS or branch task in Appian, then the result that feeds the Nabd risk analysis":
+        "مسار الإنذار المبكر لهذا العميل: اتصال عون أو رسالة نصية أو مهمة للفرع في Appian، ثم النتيجة التي تغذّي تحليل مخاطر نبض",
+    "Awn call started": "بدأ اتصال عون", "Waiting for the due date": "بانتظار تاريخ الاستحقاق", "Open branch task": "مهمة فرع مفتوحة",
+    "Reschedule": "إعادة جدولة", "Change Due Date": "تغيير تاريخ الاستحقاق", "Postpone": "تأجيل", "Grace Period": "فترة سماح",
+    "Branch deadline": "مهلة الفرع", "Started": "البدء",
+    "Nabd gives the branch answer (demo) once a task is 1 working day old; team leads and credit risk can also close a task here.":
+        "يعطي نبض ردّ الفرع (تجريبي) بعد مرور يوم عمل واحد على المهمة؛ ويمكن لقادة الفرق وإدارة مخاطر الائتمان أيضًا إغلاق المهمة هنا.",
+    "Every closed branch task, all branches: the same numbers as Insights and the Dashboard":
+        "كل مهام الفروع المغلقة في جميع الفروع: الأرقام نفسها في التحليلات ولوحة المعلومات",
+    "Branch results": "نتائج الفروع", "at the branch": "في الفرع", "Action taken by type": "الإجراءات المتخذة حسب النوع",
+    "average": "بمتوسط",
+    "Whole percentages add up to 100: Not paid is rounded, Paid and Action taken share the rest, so Commitment = Paid + Action taken.":
+        "النسب الصحيحة مجموعها 100: تُقرَّب نسبة غير المسدد، ويتقاسم المسدد والإجراء المتخذ الباقي، فيكون الالتزام = المسدد + الإجراء المتخذ.",
+    "Commitment (paid + action taken)": "الالتزام (مسدد + إجراء متخذ)", "results": "نتيجة",
+    "Every installment Awn called about, once it has a result: paid, action taken by the branch, or not paid. Same numbers as Insights, all branches.":
+        "كل قسط اتصل عون بشأنه بعد أن تصبح له نتيجة: مسدد، أو إجراء اتخذه الفرع، أو غير مسدد. الأرقام نفسها في التحليلات، لجميع الفروع.",
+    "Early-warning results": "نتائج الإنذار المبكر",
+    "What happened after Awn called: paid, an action agreed at the branch, or not paid. These results feed the Nabd risk analysis.":
+        "ما حدث بعد اتصال عون: سداد، أو إجراء متفق عليه في الفرع، أو عدم سداد. تغذّي هذه النتائج تحليل مخاطر نبض.",
+    "all branches": "جميع الفروع", "Commitment = (paid + action taken) ÷ all results": "الالتزام = (مسدد + إجراء متخذ) ÷ كل النتائج",
+    "payment commitment": "التزام بالسداد", "actions taken": "إجراء متخذ", "No results yet": "لا نتائج بعد",
+    "All channels": "كل القنوات", "Channel": "القناة", "By branch_code on Insights": "حسب branch_code في التحليلات",
 })
 
 

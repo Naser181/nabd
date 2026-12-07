@@ -1210,4 +1210,88 @@ assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a workin
 _hol = {_d(2026, 12, 14)}                                                                          # windows chain over a holiday
 assert W.due_window(_d(2026, 12, 10), _hol)[1] == W.due_window(_d(2026, 12, 13), _hol)[0] and W.due_window(_d(2026, 12, 13), _hol)[1] == W.due_window(_d(2026, 12, 15), _hol)[0]
 
+# 40. Appian not connected yet: Nabd gives the branch answer (demo) after 1 working day; results feed the analytics as
+#     whole percentages that add up to 100 and match on the Dashboard card, Insights and the Appian branch tasks tab.
+for i in range(400):                                                                      # only valid, seeded outcomes
+    fake = {"CUSTOMER_NO": f"D{i}", "due_date": "2026-12-15"}
+    pick = W.demo_branch_resolution(fake)
+    assert pick == W.demo_branch_resolution(fake)
+    outcome, kind, grace = pick
+    assert (outcome, kind) == ("NOT_PAID", None) or (outcome == "ACTION_TAKEN" and kind in W.ACTIONS), pick
+    assert (1 <= grace <= W.MAX_GRACE) if kind == "GRACE_PERIOD" else grace is None, pick
+wcon.execute("DELETE FROM workflows")
+opened = [W.on_call(wcon, wf_new(f"B{i}", "2026-12-20"), "transferred", today=_d(2026, 12, 10)) for i in range(60)]
+assert {w["sla_deadline"] for w in opened} == {"2026-12-14"}                              # Thu + 2 working days = Mon
+_real_mode = W.mode
+W.mode = lambda name: "live"                                                              # Appian live: the branch answers there
+assert W.demo_branch_resolution(opened[0]) is None and W.demo_resolve(wcon, _d(2026, 12, 13), NOHOL) == {}
+W.mode = _real_mode
+assert W.demo_resolve(wcon, _d(2026, 12, 10), NOHOL) == {}                                # opened today: not yet
+assert W.demo_resolve(wcon, _d(2026, 12, 11), NOHOL) == {}                                # Friday is not a working day
+got = W.demo_resolve(wcon, _d(2026, 12, 13), NOHOL)                                       # Sunday: 1 working day old
+assert sum(got.values()) == 60 and set(got) <= {"PAID", "NOT_PAID", *W.ACTIONS} and "PAID" in got and "NOT_PAID" in got, got
+rows = wcon.execute("SELECT * FROM workflows").fetchall()
+assert all(r["state"] in W.TERMINAL and r["resolved_by"] == "Branch 101 (demo)" and r["closed_at"] for r in rows)
+assert all((r["action_type"] == "GRACE_PERIOD") == (r["grace_days"] is not None) for r in rows)
+assert all(1 <= r["grace_days"] <= 15 for r in rows if r["grace_days"] is not None)
+assert all(r["sla_breached"] == 0 for r in rows)                                         # answered inside the 2-day SLA
+before = [tuple(r) for r in rows]
+assert W.demo_resolve(wcon, _d(2026, 12, 14), NOHOL) == {}                                # idempotent: never resolved twice
+assert [tuple(r) for r in wcon.execute("SELECT * FROM workflows").fetchall()] == before
+_late = W.on_call(wcon, wf_new("B99", "2026-12-21"), "transferred", today=_d(2026, 12, 10))
+assert W.sla_monitor(wcon, _d(2026, 12, 15)) == 1 and sum(W.demo_resolve(wcon, _d(2026, 12, 15), NOHOL).values()) == 1   # missed run: overdue, then answered
+W.on_call(wcon, wf_new("B98", "2026-12-21"), "no_answer", send_sms=lambda: "S")         # other channels: SMS, promise
+_pay["B98"] = True; W.evaluate_due(wcon, _d(2026, 12, 21))
+wcon.commit()
+# Whole percentages: always add up to 100, Commitment = Paid + Action taken, each part within 1 point of the exact share.
+for p_ in range(8):
+    for a_ in range(8):
+        for n_ in range(8):
+            g_ = {"PAID": p_, "ACTION_TAKEN": a_, "NOT_PAID": n_}
+            w_ = W.whole_pcts(g_)
+            tot = p_ + a_ + n_
+            if not tot:
+                assert w_ == {"PAID": 0, "ACTION_TAKEN": 0, "NOT_PAID": 0, "commitment": 0}
+                continue
+            assert w_["PAID"] + w_["ACTION_TAKEN"] + w_["NOT_PAID"] == 100 and w_["commitment"] == w_["PAID"] + w_["ACTION_TAKEN"], g_
+            assert all(abs(w_[k] - 100 * g_[k] / tot) < 1 for k in g_) and min(w_.values()) >= 0, (g_, w_)
+            assert w_["NOT_PAID"] == int(100 * n_ / tot + 0.5 + 1e-9)                       # rounded half up
+assert W.whole_pcts({"PAID": 1, "ACTION_TAKEN": 1, "NOT_PAID": 1}) == {"PAID": 34, "ACTION_TAKEN": 33, "NOT_PAID": 33, "commitment": 67}
+A = W.analytics(wcon)
+o = A["overall"]
+assert o["total"] == 62 == o["PAID"] + o["ACTION_TAKEN"] + o["NOT_PAID"] and abs(o["paid_pct"] + o["action_pct"] + o["not_paid_pct"] - 1) < 1e-9
+for g_ in [o, *A["by_channel"].values(), *A["by_branch"].values()]:
+    assert sum(g_["pct"][k] for k in ("PAID", "ACTION_TAKEN", "NOT_PAID")) == 100
+    assert abs(g_["commitment_pct"] - (g_["PAID"] + g_["ACTION_TAKEN"]) / g_["total"]) < 1e-9
+assert sum(g_["total"] for g_ in A["by_channel"].values()) == o["total"] == sum(g_["total"] for g_ in A["by_branch"].values())
+assert A["by_channel"]["SMS"]["PAID"] == 1 and [k for k, _ in A["channels"]] == list(W.CHANNELS.values())
+assert sum(a["n"] for a in A["actions"].values()) == o["ACTION_TAKEN"] and "PAID" not in A["actions"]
+if "GRACE_PERIOD" in A["actions"]:
+    assert 1 <= A["actions"]["GRACE_PERIOD"]["avg_grace"] <= 15
+lead = client_for("lead1")[0]
+dash = lead.get("/").get_data(as_text=True)
+card = dash[dash.index('class="card chart-card wf-card"'):]
+card = card[:card.index("</section>")]
+assert f"<b>{o['pct']['commitment']}%</b>" in card and all(f"{o['pct'][k]}%" in card for k in ("PAID", "ACTION_TAKEN", "NOT_PAID"))          # hero and bar
+assert "Show as table" in card and 'data-tip="' in card and "style=" not in card
+assert f"{A['by_channel']['Branch resolution']['pct']['commitment']}%" in card
+ins = lead.get("/insights").get_data(as_text=True)
+assert f"<b>{o['pct']['commitment']}%</b>" in ins and f"<b>{o['pct']['NOT_PAID']}%</b>" in ins          # same numbers
+br = lead.get("/followups?tab=branch").get_data(as_text=True)
+assert f"Commitment {A['by_channel']['Branch resolution']['pct']['commitment']}%" in br                # tab summary line
+_cid = wcon.execute("SELECT CUSTOMER_NO FROM customers LIMIT 1").fetchone()[0]           # the client page shows the workflow
+W.resolve_branch(wcon, W.on_call(wcon, W.start(wcon, _cid, "2026-12-22", 90.0, "101"), "declined", today=_d(2026, 12, 10)),
+                 "ACTION_TAKEN", "GRACE_PERIOD", 9, by="Branch 101 (demo)"); wcon.commit()
+cpage = lead.get(f"/customer/{_cid}").get_data(as_text=True)
+assert "Branch 101 (demo)" in lead.get("/followups?tab=branch").get_data(as_text=True)      # each client's branch outcome
+assert 'id="workflow"' in cpage and "Grace Period · 9 days" in cpage and "22/12/2026" in cpage and "Branch resolution" in cpage
+for url in ("/", "/insights", "/followups?tab=branch"):                                    # no "simulation" wording
+    shown_txt = re.sub(r"<[^>]+>", " ", lead.get(url).get_data(as_text=True)).lower()
+    assert "simulat" not in shown_txt and "محاكاة" not in shown_txt, url
+ar = client_for("lead1")[0]
+ar.get("/lang/ar")
+assert "نتائج الإنذار المبكر" in ar.get("/").get_data(as_text=True)
+wcon.execute("DELETE FROM workflows"); wcon.commit()
+assert "branch_resolved_demo" in app_mod.run_workflow(connect(), _d(2026, 12, 11))
+
 print("All Nabd checks passed.")

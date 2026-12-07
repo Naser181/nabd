@@ -205,6 +205,42 @@ def resolve_branch(con, wf, outcome, action_type=None, grace_days=None, by=None,
                 grace_days=grace_days, resolved_by=by, note=note)
 
 
+def demo_branch_resolution(wf):
+    """While Appian is not connected: the branch's answer for one task, seeded by client and due date so a re-run gives
+    the same answer. (outcome, action_type, grace_days); None once Appian is live (the branch answers there).
+    Mix: about 62% action taken (reschedule 30%, change due date 20%, postpone 20%, grace period 30% of 3 to 15 days),
+    20% paid at the branch, 18% not paid."""
+    if mode("appian") == "live":
+        return None
+    rng = random.Random(f"branch-{wf['CUSTOMER_NO']}-{wf['due_date']}")
+    r = rng.random()
+    if r < 0.18:
+        return "NOT_PAID", None, None
+    if r < 0.38:
+        return "ACTION_TAKEN", "PAID", None
+    kind = rng.choices(("RESCHEDULE", "CHANGE_DUE_DATE", "POSTPONE", "GRACE_PERIOD"), (30, 20, 20, 30))[0]
+    return "ACTION_TAKEN", kind, rng.choice((3, 5, 7, 7, 10, 10, 14, 15)) if kind == "GRACE_PERIOD" else None
+
+
+def demo_resolve(con, today=None, hol=None):
+    """Daily, while Appian is not connected: Nabd stands in for the branch. Rule: a task is answered once it is 1 working
+    day old (1 working day before its 2-working-day deadline), so a task the daily job missed still shows as overdue.
+    Every answer goes through resolve_branch, so its checks apply; a closed task is never resolved again.
+    Returns the counts by result (ACTION_TAKEN split by action type)."""
+    n = {}
+    if mode("appian") == "live":
+        return n
+    hol = holidays() if hol is None else hol
+    upto = add_working_days(today or date.today(), SLA_DAYS - 1, hol).isoformat()  # deadline <= today + 1 working day
+    for wf in con.execute("SELECT * FROM workflows WHERE state = 'BRANCH_TASK' AND sla_deadline <= ?", (upto,)).fetchall():
+        outcome, kind, grace = demo_branch_resolution(wf)
+        wf = resolve_branch(con, wf, outcome, kind, grace, by=f"Branch {wf['branch_code'] or '-'} (demo)",
+                            note="Appian not connected yet: demo branch answer")
+        key = wf["state"] if wf["state"] != "ACTION_TAKEN" else wf["action_type"]
+        n[key] = n.get(key, 0) + 1
+    return n
+
+
 # ---------- scheduled jobs ----------
 
 def due_window(today=None, hol=None):
@@ -247,7 +283,7 @@ def analytics(con, where="", args=()):
             total = sum(g.values())
             g.update(total=total, paid_pct=g["PAID"] / total if total else 0, action_pct=g["ACTION_TAKEN"] / total if total else 0,
                      not_paid_pct=g["NOT_PAID"] / total if total else 0,
-                     commitment_pct=(g["PAID"] + g["ACTION_TAKEN"]) / total if total else 0)
+                     commitment_pct=(g["PAID"] + g["ACTION_TAKEN"]) / total if total else 0, pct=whole_pcts(g))
         return out
     base = f"FROM workflows w WHERE w.state IN ('PAID', 'ACTION_TAKEN', 'NOT_PAID'){where}"
     overall = pack(con.execute(f"SELECT 'all', w.state, COUNT(*) {base} GROUP BY 2", args)).get("all")
@@ -257,5 +293,20 @@ def analytics(con, where="", args=()):
                              f"{where} GROUP BY 1", args).fetchall())
     overdue = con.execute(f"SELECT COUNT(*) FROM workflows w WHERE w.state = 'BRANCH_TASK' AND w.sla_breached = 1{where}",
                           args).fetchone()[0]
+    actions = {k: {"n": n, "avg_grace": g} for k, n, g in con.execute(
+        f"SELECT w.action_type, COUNT(*), AVG(w.grace_days) {base} AND w.state = 'ACTION_TAKEN' GROUP BY 1 ORDER BY 2 DESC", args)}
     return {"overall": overall, "by_channel": {CHANNELS.get(k, k): v for k, v in by_channel.items()},
-            "by_branch": by_branch, "open": open_, "branch_overdue": overdue}
+            "by_branch": by_branch, "open": open_, "branch_overdue": overdue, "actions": actions,
+            "channels": [(label, by_channel.get(k)) for k, label in CHANNELS.items()]}  # fixed order, None = no results yet
+
+
+def whole_pcts(g):
+    """Whole percentages that always add up to 100: Not paid is rounded half up, then the commitment that is left is split
+    between Paid and Action taken in proportion. So Paid + Action taken = the commitment shown, and the bar adds up."""
+    total = g["PAID"] + g["ACTION_TAKEN"] + g["NOT_PAID"]
+    if not total:
+        return {"PAID": 0, "ACTION_TAKEN": 0, "NOT_PAID": 0, "commitment": 0}
+    not_paid = (200 * g["NOT_PAID"] + total) // (2 * total)  # half up, integers only
+    kept = g["PAID"] + g["ACTION_TAKEN"]
+    paid = (2 * (100 - not_paid) * g["PAID"] + kept) // (2 * kept) if kept else 0
+    return {"PAID": paid, "ACTION_TAKEN": 100 - not_paid - paid, "NOT_PAID": not_paid, "commitment": 100 - not_paid}

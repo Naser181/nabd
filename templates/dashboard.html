@@ -43,6 +43,27 @@
 </fieldset>
 {% endmacro %}
 
+{% macro wf_stack(g, thin=False) %}{# one 100% bar: Paid | Action taken | Not paid, widths in % (no inline style: CSP) #}
+{% set parts = [('PAID', 'paid', 'Paid'), ('ACTION_TAKEN', 'action', 'Action taken'), ('NOT_PAID', 'notpaid', 'Not paid')] %}
+{% set h, y = (8, 8) if thin else (28, 14) %}
+<svg class="wf-svg{{ ' wf-thin' if thin }}" width="100%" height="{{ 24 if thin else 44 }}" dir="ltr" role="img"
+     aria-label="{% for k, cls, label in parts %}{{ t(label) }} {{ g.pct[k] }}% ({{ '{:,}'.format(g[k]) }}){{ ', ' if not loop.last }}{% endfor %}">
+  {% if not thin %}<g class="wf-hit" tabindex="0" data-tip="{{ t('Commitment (paid + action taken)') }}: {{ g.pct.commitment }}% · {{ '{:,}'.format(g.PAID + g.ACTION_TAKEN) }} {{ t('of') }} {{ '{:,}'.format(g.total) }}">
+    <rect class="wf-hitbox" x="0" y="0" width="{{ g.pct.commitment }}%" height="11"/>
+    <line class="wf-bracket" x1="1" x2="{{ g.pct.commitment }}%" y1="4" y2="4"/><line class="wf-bracket" x1="1" x2="1" y1="4" y2="10"/>
+    <line class="wf-bracket" x1="{{ g.pct.commitment }}%" x2="{{ g.pct.commitment }}%" y1="4" y2="10"/></g>{% endif %}
+  <g class="wf-parts">{% set ns = namespace(x=0) %}
+  {% for k, cls, label in parts %}{% if g[k] %}
+    <g class="wf-hit" tabindex="0" data-tip="{{ t(label) }}: {{ '{:,}'.format(g[k]) }} {{ t('of') }} {{ '{:,}'.format(g.total) }} {{ t('results') }} · {{ g.pct[k] }}%">
+      <rect class="wf-hitbox" x="{{ ns.x }}%" y="0" width="{{ g.pct[k] }}%" height="{{ 24 if thin else 44 }}"/>
+      <rect class="wf-{{ cls }}" x="{{ ns.x }}%" y="{{ y }}" width="{{ g.pct[k] }}%" height="{{ h }}" rx="4"/>
+      {% if ns.x %}<rect class="wf-gap" x="{{ ns.x }}%" y="{{ y }}" width="2" height="{{ h }}" transform="translate(-1 0)"/>{% endif %}
+      {% if not thin and g.pct[k] >= 15 %}<text class="wf-in wf-in-{{ cls }}" x="{{ ns.x }}%" dx="8" y="{{ y + 14 }}" dominant-baseline="middle">{{ g.pct[k] }}%</text>{% endif %}
+    </g>{% set ns.x = ns.x + g.pct[k] %}{% endif %}{% endfor %}
+  </g>
+</svg>
+{% endmacro %}
+
 {% block content %}
 {% if bi %}{% set C = bi.charts %}{% set arrow = '←' if lang == 'ar' else '→' %}
 {# ---------- Executive dashboard: leads and credit risk ---------- #}
@@ -139,6 +160,34 @@
   </div>
   {{ table_view(t('Outcome of alerts'), ['Group', 'Clients', 'Share of alerts'], bi.tables.outcome) }}
   {% else %}<p class="muted">{{ t('No alerts.') }}</p>{% endif %}
+</section>
+{% set o = wfa.overall %}
+<section class="card chart-card wf-card" aria-labelledby="wfr-title">
+  <h2 id="wfr-title" tabindex="0" data-tip="{{ t('Every installment Awn called about, once it has a result: paid, action taken by the branch, or not paid. Same numbers as Insights, all branches.') }}">{{ t('Early-warning results') }}</h2>
+  <p class="small muted">{{ t('What happened after Awn called: paid, an action agreed at the branch, or not paid. These results feed the Nabd risk analysis.') }}{% if keep %} {{ t('Not filtered') }}: {{ t('all branches') }}.{% endif %}</p>
+  {% if o %}
+  <div class="wf-top">
+    <div class="wf-hero" tabindex="0" data-tip="{{ t('Commitment = (paid + action taken) ÷ all results') }}: {{ '{:,}'.format(o.PAID + o.ACTION_TAKEN) }} {{ t('of') }} {{ '{:,}'.format(o.total) }}">
+      <b>{{ o.pct.commitment }}%</b><span>{{ t('payment commitment') }}</span><small>{{ '{:,}'.format(o.total) }} {{ t('results') }}</small></div>
+    <div class="wf-main">
+      {{ wf_stack(o) }}
+      <ul class="legend wf-legend">{% for cls, label, k in (('paid', 'Paid', 'PAID'), ('action', 'Action taken', 'ACTION_TAKEN'), ('notpaid', 'Not paid', 'NOT_PAID')) %}
+        <li><i class="wf-key wf-k-{{ cls }}" aria-hidden="true"></i>{{ t(label) }} <b>{{ '{:,}'.format(o[k]) }}</b>{% if o.pct[k] < 15 %} <span class="muted">· {{ o.pct[k] }}%</span>{% endif %}</li>{% endfor %}</ul>
+      {% if wfa.actions %}<ul class="wf-chips" aria-label="{{ t('Action taken by type') }}">{% for k, a in wfa.actions.items() %}
+        <li tabindex="0" data-tip="{{ t(k|replace('_', ' ')|title) }}: {{ '{:,}'.format(a.n) }} {{ t('of') }} {{ '{:,}'.format(o.ACTION_TAKEN) }} {{ t('actions taken') }}{% if a.avg_grace %} · {{ t('average') }} {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}{% endif %}"><i class="wf-key wf-k-action" aria-hidden="true"></i>{{ t(k|replace('_', ' ')|title) }} <b>{{ '{:,}'.format(a.n) }}</b>{% if a.avg_grace %} <span class="muted">· {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    </div>
+  </div>
+  <h3>{{ t('By channel') }}</h3>
+  <div class="wf-rows">{% for label, g in wfa.channels %}
+    <div class="wf-row"><span class="wf-ch">{{ t(label) }}</span>
+      {% if g %}{{ wf_stack(g, True) }}<span class="wf-n">{{ '{:,}'.format(g.total) }}</span><b class="wf-c" data-tip="{{ t('Commitment (paid + action taken)') }}" tabindex="0">{{ g.pct.commitment }}%</b>
+      {% else %}<span class="wf-none muted small">{{ t('No results yet') }}</span><span></span><span></span>{% endif %}</div>{% endfor %}
+  </div>
+  {% set rows = [] %}{% for label, g in wfa.channels if g %}{% set _ = rows.append([label, '{:,}'.format(g.total), g.pct.PAID ~ '%', g.pct.ACTION_TAKEN ~ '%', g.pct.NOT_PAID ~ '%', g.pct.commitment ~ '%']) %}{% endfor %}
+  {% set _ = rows.append(['All channels', '{:,}'.format(o.total), o.pct.PAID ~ '%', o.pct.ACTION_TAKEN ~ '%', o.pct.NOT_PAID ~ '%', o.pct.commitment ~ '%']) %}
+  {{ table_view(t('Early-warning results'), ['Channel', 'Results', 'Paid', 'Action taken', 'Not paid', 'Commitment'], rows) }}
+  <p class="small"><a href="{{ url_for('insights_page') }}#nabd-results">{{ t('By branch_code on Insights') }} {{ arrow }}</a> · <a href="{{ url_for('followups_page', tab='branch') }}">{{ t('Appian branch tasks') }} {{ arrow }}</a></p>
+  {% else %}<p class="muted">{{ t('No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.') }}</p>{% endif %}
 </section>
 {% include "_roi.html" %}
 
