@@ -162,11 +162,11 @@
 
 {% if workflows %}{% set WF_STATE = {'CALL_INITIATED': 'Awn call started', 'WAITING_DUE_DATE': 'Waiting for the due date', 'BRANCH_TASK': 'Open branch task', 'PAID': 'Paid', 'ACTION_TAKEN': 'Action taken', 'NOT_PAID': 'Not paid'} %}
 <section class="card" id="workflow" aria-labelledby="wf-title">
-  <h2 id="wf-title" tabindex="0" data-tip="{{ t('The early-warning workflow for this client: Awn call, SMS or branch task in Appian, then the result that feeds the Nabd risk analysis') }}">{{ t('Workflow') }}</h2>
+  <h2 id="wf-title" tabindex="0" data-tip="{{ t('The early-warning workflow for this client: Awn call, WhatsApp reminder or branch task in Appian, then the result that feeds the Nabd risk analysis') }}">{{ t('Workflow') }}</h2>
   {% for w in workflows %}
   <p class="wf-line">
     <span class="status {{ 'r-kept' if w.state in ('PAID', 'ACTION_TAKEN') else 'r-broken' if w.state == 'NOT_PAID' }}">{{ t(WF_STATE[w.state]) }}</span>
-    {{ t(CHANNELS.get(w.channel, '–')) if w.channel else '–' }}{% if w.action_type %} · {{ t(w.action_type|replace('_', ' ')|title) }}{% if w.grace_days %} · {{ w.grace_days }} {{ t('days') }}{% endif %}{% endif %}
+    {{ t(CHANNELS.get(w.channel, '–')) if w.channel else '–' }}{% if w.wa_reply %} · {{ t('WhatsApp reply') }}: {{ t(WA_REPLIES[w.wa_reply]) }}{% endif %}{% if w.action_type %} · {{ t(w.action_type|replace('_', ' ')|title) }}{% if w.grace_days %} · {{ w.grace_days }} {{ t('days') }}{% endif %}{% endif %}
     <span class="muted small">· {{ t('Due date') }} {{ w.due_date|dt }}{% if w.sla_deadline %} · {{ t('Branch deadline') }} {{ w.sla_deadline|dt }}{% endif %} · {{ t('Started') }} {{ w.created_at|dt }}{% if w.closed_at %} · {{ t('Closed') }} {{ w.closed_at|dt }}{% endif %}{% if w.resolved_by %} · {{ w.resolved_by }}{% endif %}</span>
   </p>{% endfor %}
 </section>

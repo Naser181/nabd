@@ -187,7 +187,7 @@ DEFAULTS = {
     "roi_build_months": (36, "Months over which the build cost is spread", "ROI assumptions"),
     "roi_confirmed": (0, "Finance has confirmed the ROI assumptions (1 = yes: show the ROI on the Dashboard)", "ROI assumptions"),
     "awn_call_tiers": (2, "Awn calls 7 working days before the due date: 1 = High risk only, 2 = High and Medium", "Awn (AI agent)"),
-    "awn_sms_no_funds": (1, "Kind SMS reminder when the balance can't cover the installment (1 = on, 0 = off)", "Awn (AI agent)"),
+    "awn_sms_no_funds": (1, "Kind WhatsApp reminder when the balance can't cover the installment (1 = on, 0 = off)", "Awn (AI agent)"),
     "control_on": (0, "Control group: hold back a stable random share of alerted clients from any contact (1 = on, 0 = off)", "Control group"),
     "control_share": (0.05, "Control group share of alerted clients (0 to 0.5)", "Control group"),
     "promise_days": (7, "Promise to pay with no date given: check the payment after N days", "Follow-up"),

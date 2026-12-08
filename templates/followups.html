@@ -17,7 +17,7 @@
 <nav class="tabs" aria-label="{{ t('Follow-up sections') }}">
   {% for key, label, tip in (('today', 'Today', 'Due today or overdue, overdue first'), ('upcoming', 'Upcoming', 'Open follow-ups due after today'),
                              ('closed', 'Closed', 'Closed in the last 30 days, with their results'),
-                             ('awn', 'Awn calls', 'Every call and SMS by Awn, what customers said, and the solutions given'),
+                             ('awn', 'Awn calls', 'Every call and WhatsApp message by Awn, what customers said, and the solutions given'),
                              ('branch', 'Appian branch tasks', 'Clients Awn handed to their branch: 2 working days to resolve in Appian')) %}
   <a href="{{ url_for('followups_page', tab=key, **keep) }}" class="{{ 'on' if tab == key }}" data-tip="{{ t(tip) }}">{{ t(label) }}</a>{% endfor %}
 </nav>

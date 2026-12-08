@@ -2,10 +2,11 @@
 
 Two operations, as exposed by the Awn API:
   POST {AWN_API_URL}/v1/calls     -> place an outbound AI call, returns the outcome, summary and transcript
-  POST {AWN_API_URL}/v1/messages  -> send an SMS, returns the message id and status
+  POST {AWN_API_URL}/v1/messages  -> send a WhatsApp reminder with two reply buttons, returns the message id and status;
+                                     the client's reply comes back on Nabd's /api/awn/messages/<ref>/reply
 Auth: "Authorization: Bearer {AWN_API_KEY}".
 
-Until a URL and key are configured (Settings, credit risk only), Awn runs in SIMULATION mode: no call or SMS is
+Until a URL and key are configured (Settings, credit risk only), Awn runs in SIMULATION mode: no call or WhatsApp message is
 made, and outcomes are generated so the whole flow can be demonstrated and tested. Every result is labelled
 with its mode, so a simulated action can never be mistaken for a real one.
 """
@@ -25,6 +26,9 @@ SMS_TEXT = {
     "ar": ("عزيزنا {name}، نذكّرك بلطف بأن قسطك بقيمة {amount} دينار مستحق بتاريخ {due}. قد لا يغطي رصيد حسابك المبلغ، "
            "لذا يرجى إيداعه قبل تاريخ الاستحقاق. للمساعدة اتصل بنا على [رقم مركز الاتصال]."),
 }
+# The two WhatsApp reply buttons: reply id -> (Arabic, English)
+REPLY_BUTTONS = {"pay": ("1) نعم، سأدفع في الموعد", "1) Yes, I will pay on time"),
+                 "human": ("2) أحتاج إلى التحدث مع موظف", "2) I need to speak to a person")}
 
 
 def config():
@@ -90,14 +94,20 @@ def place_call(ctx):
     return _simulate_call(ctx)
 
 
-def send_sms(ctx):
-    """ctx: customer_ref, name, phone, amount, due. Sends Arabic and English. Returns dict: ref, status, text, mode."""
-    text = SMS_TEXT["ar"].format(**ctx) + "\n" + SMS_TEXT["en"].format(**ctx)
+def send_whatsapp(ctx):
+    """ctx: customer_ref, name, phone, amount, due. Sends the kind reminder on WhatsApp in Arabic and English with two reply
+    buttons (REPLY_BUTTONS). Returns dict: ref, status, text, mode, reply ("pay" | "human" | None: no reply yet).
+    Live, the reply arrives later through Nabd's webhook; until Awn is connected Nabd gives a seeded reply."""
+    text = "\n".join([SMS_TEXT["ar"].format(**ctx), *(b[0] for b in REPLY_BUTTONS.values()),
+                      SMS_TEXT["en"].format(**ctx), *(b[1] for b in REPLY_BUTTONS.values())])
     if mode() == "live":
-        r = _post("/v1/messages", {"customer_ref": ctx["customer_ref"], "to": ctx["phone"], "text": text})
-        return {"ref": r.get("message_id"), "status": r.get("status", "sent"), "text": text, "mode": "live"}
-    rng = random.Random(f"sms-{ctx['customer_ref']}-{ctx['due']}")
-    return {"ref": f"SIM-SMS-{rng.randint(100000, 999999)}", "status": "delivered", "text": text, "mode": "simulation"}
+        r = _post("/v1/messages", {"customer_ref": ctx["customer_ref"], "to": ctx["phone"], "channel": "whatsapp", "text": text,
+                                   "buttons": [{"id": k, "title": b[1], "title_ar": b[0]} for k, b in REPLY_BUTTONS.items()]})
+        return {"ref": r.get("message_id"), "status": r.get("status", "sent"), "text": text, "mode": "live", "reply": None}
+    rng = random.Random(f"wa-{ctx['customer_ref']}-{ctx['due']}")
+    ref, r = f"SIM-WA-{rng.randint(100000, 999999)}", rng.random()
+    return {"ref": ref, "status": "delivered", "text": text, "mode": "simulation",
+            "reply": "pay" if r < 0.5 else "human" if r < 0.65 else None}  # 50% will pay, 15% ask for a person, 35% no reply
 
 
 # ---------- simulation: realistic outcomes, seeded so a re-run gives the same result ----------
@@ -131,7 +141,7 @@ _REPLIES = {
            ("I already paid it this morning.", "paid", "Customer says it is paid; Nabd confirms it in core banking.", "paid")],
 }
 _ANYWAY = [("Can I speak to a person, please?", "asked_for_human", "Transferred to a person, as the customer asked.", "transferred"),
-           ("I'd rather not discuss this now.", "declined", "Respected the customer's choice; kind reminder sent by SMS.", "declined")]
+           ("I'd rather not discuss this now.", "declined", "Respected the customer's choice; kind reminder sent on WhatsApp.", "declined")]
 
 
 def _simulate_call(ctx):

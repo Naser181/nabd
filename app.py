@@ -118,7 +118,7 @@ def db():
 
 
 DEMO_TIP = "Test number (070 is not issued in Jordan): replace with the core system's mobile before going live"
-app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, CHANNELS=workflow.CHANNELS, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
+app.jinja_env.globals.update(DEMO_TIP=DEMO_TIP, CHANNELS=workflow.CHANNELS, WA_REPLIES=workflow.REPLIES, FU_KINDS=followups.KINDS, FU_CLOSE=followups.CLOSE,
                              FU_RESULTS=followups.RESULTS)
 app.jinja_env.filters["fromjson"] = lambda s: json.loads(s) if s else []
 # Product names as the bank wants them shown. Display only: the stored sheet and the model keep the original SUB_TYPE,
@@ -169,6 +169,7 @@ MIGRATIONS = [  # columns added after a table first shipped: (table, column, def
     ("scores", "ai_reasons", "TEXT"), ("scores", "report_date", "TEXT"),
     ("users", "theme", "TEXT"),  # Settings -> Appearance: light (default) or dark
     ("customers", "mobile_demo", "INTEGER NOT NULL DEFAULT 0"),
+    ("workflows", "wa_reply", "TEXT CHECK (wa_reply IN ('pay', 'human'))"),  # WhatsApp reply: will pay / needs a person
 ]
 
 
@@ -331,7 +332,7 @@ NEXT_STEP = {
     "plan_agreed": "Staff confirm the agreed option in the core system",
     "transferred": "Task sent to the client's branch in Appian (2 working days)",
     "declined": "No further contact unless the risk rises",
-    "no_answer": "SMS reminder sent; core banking checks the payment on the due date",
+    "no_answer": "WhatsApp reminder sent; core banking checks the payment on the due date",
 }
 
 
@@ -405,11 +406,27 @@ def _sent_to_branch(con, action_id, wf, user_id):
                 "AND source_type = 'action' AND source_id = ?", (now(), user_id, action_id))
 
 
+WA_OUTCOME = {"pay": "will_pay", "human": "asked_for_human"}  # action_log outcome for each WhatsApp reply button
+WA_FEEDBACK = {"pay": "Replied: Yes, I will pay on time", "human": "Replied: I need to speak to a person"}
+
+
+def _whatsapp_reply(con, wf, reply, action_id, user_id, today=None):
+    """The client's WhatsApp reply (workflow.on_reply), shown on the reminder's row in the Awn tab."""
+    wf = workflow.on_reply(con, wf, reply, today)
+    if wf["state"] == "BRANCH_TASK":
+        _sent_to_branch(con, action_id, wf, user_id)
+    else:
+        con.execute("UPDATE action_log SET next_step = ? WHERE id = ?",
+                    (f"Will pay on time: core banking checks the payment on the due date, {show_date(wf['due_date'])}", action_id))
+    con.execute("UPDATE action_log SET outcome = ?, feedback = ? WHERE id = ?", (WA_OUTCOME[reply], WA_FEEDBACK[reply], action_id))
+    return wf
+
+
 def _sms_then_due_check(con, action_id, wf, user_id):
-    """No answer: the SMS has gone and core banking checks the payment on the due date. Awn's "call again" task for the
-    client would contradict that, so it closes (a collector's own tasks stay)."""
+    """No answer: the WhatsApp reminder has gone and core banking checks the payment on the due date. Awn's "call again"
+    task for the client would contradict that, so it closes (a collector's own tasks stay)."""
     con.execute("UPDATE action_log SET next_step = ? WHERE id = ?",
-                (f"SMS sent ({wf['sms_ref'] or 'reminder'}); core banking checks the payment on the due date, "
+                (f"WhatsApp sent ({wf['sms_ref'] or 'reminder'}); core banking checks the payment on the due date, "
                  f"{show_date(wf['due_date'])}", action_id))
     con.execute("UPDATE followups SET status = 'closed', result = 'superseded', closed_at = ?, closed_by = ?, "
                 "note = 'Replaced by the due-date payment check' WHERE status = 'open' AND kind = 'retry' "
@@ -417,8 +434,8 @@ def _sms_then_due_check(con, action_id, wf, user_id):
 
 
 def no_answers_to_due_check(con):
-    """Awn's no-answer calls from before the workflow: each client's installment gets its SMS-then-due-date workflow,
-    with the SMS already sent (none is sent again). Run by the daily job; safe to repeat. Returns how many clients."""
+    """Awn's no-answer calls from before the workflow: each client's installment gets its WhatsApp-then-due-date workflow,
+    with the reminder already sent (none is sent again). Run by the daily job; safe to repeat. Returns how many clients."""
     moved, aid = 0, awn_user(con)
     for a in con.execute("""SELECT a.id, a.CUSTOMER_NO, a.due_date, a.amount, a.ref, c.BRANCH_CODE,
                                    (SELECT s.ref FROM action_log s WHERE s.channel = 'sms' AND s.CUSTOMER_NO = a.CUSTOMER_NO
@@ -433,7 +450,7 @@ def no_answers_to_due_check(con):
             moved += 1
     for a in con.execute("""SELECT a.id, w.* FROM action_log a JOIN workflows w ON w.CUSTOMER_NO = a.CUSTOMER_NO
                             AND w.due_date = a.due_date WHERE a.channel = 'call' AND a.outcome = 'no_answer'
-                            AND w.channel = 'sms' AND a.next_step NOT LIKE 'SMS sent (%'""").fetchall():
+                            AND w.channel = 'sms' AND a.next_step NOT LIKE 'WhatsApp sent (%'""").fetchall():
         _sms_then_due_check(con, a["id"], a, aid)
     return moved
 
@@ -454,8 +471,9 @@ def handoffs_to_branch(con, today=None):
 
 
 def run_awn(con, window="tomorrow", today=None):
-    """One Awn pass: call the clients due in the window (7 working days ahead on the daily run), text the ones who do not
-    answer, hand the rest to their branch (Appian). Each call opens a workflow (workflow.py). Returns counts by action."""
+    """One Awn pass: call the clients due in the window (7 working days ahead on the daily run), send a WhatsApp reminder to
+    the ones who do not answer (and to Low-risk clients short of funds, who are not called), hand the rest to their branch
+    (Appian). Each call or reminder opens a workflow (workflow.py). Returns counts by action."""
     s, aid, counts = load_settings(con), awn_user(con), {}
     bump = lambda k: counts.__setitem__(k, counts.get(k, 0) + 1)  # noqa: E731
     for r in awn_candidates(con, s, window, today):
@@ -468,7 +486,7 @@ def run_awn(con, window="tomorrow", today=None):
                "language": "ar", "product": "loan", "amount": f"{r['next_amount']:,.0f}", "due": show_date(r["next_due"]),
                "scenario": r["scenario"], "funds_ok": funds_ok,
                "options": scoring.SCENARIOS[r["scenario"]]["offer"] if r["scenario"] else []}
-        sms_needed, wf, outcome, sms_ref = not funds_ok and s["awn_sms_no_funds"], None, None, None
+        sms_needed, wf, outcome, sms_ref, reply, call_act = not funds_ok and s["awn_sms_no_funds"], None, None, None, None, None
         try:
             if scoring.TIERS.index(tier) < int(s["awn_call_tiers"]):
                 res = awn.place_call(ctx)
@@ -490,20 +508,27 @@ def run_awn(con, window="tomorrow", today=None):
                 bump(res["outcome"])
                 sms_needed = res["outcome"] == "no_answer" or (sms_needed and res["outcome"] == "declined")
             if sms_needed:
-                res = awn.send_sms(ctx)
+                res = awn.send_whatsapp(ctx)
+                reply = res.get("reply") if outcome in (None, "no_answer") else None  # a declined call already went to the branch
                 act = _log_action(con, r, "sms", "Delivered" if res["status"] in ("sent", "delivered") else res["status"].title(),
-                            trigger, res, "sent", "Check the payment on the due date", solution=res["text"])
+                                  trigger, {**res, "feedback": WA_FEEDBACK.get(reply)}, WA_OUTCOME.get(reply, "sent"),
+                                  "Check the payment on the due date", solution=res["text"])
                 con.execute("INSERT INTO contacts (CUSTOMER_NO, user_id, at, outcome, action, notes) VALUES (?, ?, ?, ?, ?, ?)",
-                            (r["CUSTOMER_NO"], aid, now(), "No answer", "SMS reminder", f"Awn SMS {res['ref']}: kind reminder"))
+                            (r["CUSTOMER_NO"], aid, now(), "No answer", "WhatsApp reminder", f"Awn WhatsApp {res['ref']}: kind reminder"))
                 followups.on_contact(con, r["CUSTOMER_NO"], "No answer", aid, source=("action", act))
                 sms_ref = res["ref"]
-                bump("sms")
+                bump("whatsapp")
+                if not wf:  # a Low-risk client short of funds: not called, but the reminder is tracked to a result
+                    wf, outcome = workflow.start(con, r["CUSTOMER_NO"], r["next_due"], r["next_amount"], r["BRANCH_CODE"]), "message_only"
+                    call_act = act
             if wf:  # the workflow moves on: paid, waiting for the due date, or a branch task in Appian
                 wf = workflow.on_call(con, wf, outcome, send_sms=lambda: sms_ref)
-                if wf["state"] == "BRANCH_TASK":
-                    _sent_to_branch(con, call_act, wf, aid)
-                elif wf["channel"] == "sms":
+                if wf["channel"] == "sms":
                     _sms_then_due_check(con, call_act, wf, aid)
+                    if reply:  # the client tapped a button: will pay on time, or needs a person (stage 3)
+                        wf = _whatsapp_reply(con, wf, reply, act, aid)
+                if wf["state"] == "BRANCH_TASK" and wf["wa_reply"] != "human":
+                    _sent_to_branch(con, call_act, wf, aid)
                 bump(wf["state"].lower())
         except RuntimeError as e:  # Awn unreachable: log it, keep going with the next customer
             _log_action(con, r, "call", "Failed", trigger, {"mode": awn.mode()}, "failed", "Retry or call manually",
@@ -1328,7 +1353,7 @@ def actions_page():
 
 
 def _awn_context(con, where, args):
-    """Everything the Awn calls sub-tab shows: Awn's calls, SMS and hand-offs for the user's clients (where/args)."""
+    """Everything the Awn calls sub-tab shows: Awn's calls, WhatsApp reminders and hand-offs for the user's clients (where/args)."""
     show = request.args.get("show", "all")
     sql = ("SELECT a.*, c.CUSTOMER_NAME1, c.assigned_to, u.name AS handler FROM action_log a JOIN customers c ON c.CUSTOMER_NO = a.CUSTOMER_NO "
            "LEFT JOIN users u ON u.id = a.handled_by WHERE 1 = 1" + where)
@@ -1765,11 +1790,25 @@ def api_awn_outcome(ref):
     def sms():
         if not row or not row["mobile"] or (awn.mode() == "live" and row["mobile_demo"]):
             return None  # never text a generated demo number for real
-        return awn.send_sms({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
+        return awn.send_whatsapp({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
                              "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": show_date(wf["due_date"])})["ref"]
     result = _api_apply(workflow.on_call, workflow.get(con, wf["id"]), outcome, send_sms=sms)
     workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
     audit(con, "workflow: Awn outcome", f"{wf['CUSTOMER_NO']}: {outcome}")
+    con.commit()
+    return result
+
+
+@app.post("/api/awn/messages/<ref>/reply")
+def api_awn_reply(ref):
+    """Awn webhook: the client tapped a WhatsApp reply button. {"reply": "pay" | "human"}"""
+    _api_auth()
+    wf, reply = _api_wf("sms_ref", ref), (request.get_json(silent=True) or {}).get("reply")
+    con = db()
+    act = con.execute("SELECT id FROM action_log WHERE channel = 'sms' AND ref = ? ORDER BY id DESC LIMIT 1", (ref,)).fetchone()
+    result = _api_apply(lambda c, w, r: _whatsapp_reply(c, w, r, act and act["id"], awn_user(c)), wf, reply)
+    workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
+    audit(con, "workflow: WhatsApp reply", f"{wf['CUSTOMER_NO']}: {reply}")
     con.commit()
     return result
 
@@ -1925,7 +1964,7 @@ def train_cmd(data_source):
 @app.cli.command("awn-run")
 @click.option("--window", default="tomorrow", type=click.Choice(["tomorrow", "week"]))
 def awn_run_cmd(window):
-    """Daily Awn pass (schedule after `score`): AI calls, SMS reminders, hand-offs. Simulation until connected."""
+    """Daily Awn pass (schedule after `score`): AI calls, WhatsApp reminders, hand-offs. Simulation until connected."""
     con = connect()
     click.echo(f"Awn ({awn.mode()}): {run_awn(con, window)}")
 

@@ -47,8 +47,8 @@ AR = {
     "Customers to contact before their next payment, ranked by risk": "العملاء الواجب التواصل معهم قبل قسطهم القادم، مرتبين حسب المخاطر",
     "Due dates by day, month or year: lenders, amounts, loan types, resolved and moved to collections":
         "تواريخ الاستحقاق يوميًا أو شهريًا أو سنويًا: المقترضون والمبالغ وأنواع القروض، وما سُدِّد وما أُحيل إلى التحصيل",
-    "Every call and SMS by Awn, what customers said, and the solutions given":
-        "كل مكالمة ورسالة نصية أجراها عون، وما قاله العملاء، والحلول المقدمة",
+    "Every call and WhatsApp message by Awn, what customers said, and the solutions given":
+        "كل مكالمة ورسالة واتساب أجراها عون، وما قاله العملاء، والحلول المقدمة",
     "The Eval Agent: a second opinion on your customers' risk decisions": "وكيل التقييم: رأي ثانٍ في قرارات المخاطر لعملائك",
     "Risk thresholds, signal limits, scorecard weights, connections, the ML model, the Eval Agent and the audit log":
         "حدود المخاطر وعتبات المؤشرات وأوزان بطاقة التقييم والربط ونموذج التعلم الآلي ووكيل التقييم وسجل التدقيق",
@@ -203,7 +203,11 @@ AR = {
     "No branch tasks yet. They appear when Awn hands a client to their branch.": "لا توجد مهام فروع بعد. تظهر عندما يحوّل عون عميلًا إلى فرعه.",
     "Nabd risk analysis: payment commitment": "تحليل نبض للمخاطر: الالتزام بالسداد", "commitment (paid + action taken)": "التزام (مدفوع + إجراء متخذ)",
     "By channel": "حسب القناة", "By branch_code": "حسب رمز الفرع", "Results": "النتائج", "Commitment": "الالتزام",
-    "Awn direct": "عون مباشر", "Promised to pay": "وعد بالدفع", "SMS": "رسالة نصية", "Branch resolution": "حل الفرع",
+    "Awn direct": "عون مباشر", "Promised to pay": "وعد بالدفع", "WhatsApp": "واتساب", "Branch resolution": "حل الفرع",
+    "Will pay on time": "سيدفع في الموعد", "Asked for a person": "طلب التحدث مع موظف", "No reply": "لم يرد",
+    "WhatsApp replies": "ردود واتساب", "WhatsApp reply": "رد واتساب",
+    "WhatsApp reminders by the client's reply. Asked for a person: the branch resolved it in Appian (also counted under Branch resolution).":
+        "تذكيرات واتساب حسب رد العميل. طلب التحدث مع موظف: حلّ الفرع المهمة في Appian (وتُحتسب أيضًا ضمن حل الفرع).",
     "In progress": "قيد التنفيذ", "none": "لا شيء", "branch tasks overdue": "مهام فروع متأخرة",
     "No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.": "لا نتائج بعد: تصل عندما تبلغ الأقساط التي اتصل بشأنها عون تاريخ استحقاقها أو يغلق الفرع المهمة.",
     "Every installment Awn called about, once it has a result: paid, action taken by the branch, or not paid. Also as JSON at /api/nabd/analytics.": "كل قسط اتصل بشأنه عون بعد أن تصبح له نتيجة: مدفوع، أو إجراء اتخذه الفرع، أو لم يُدفع. متاح أيضًا بصيغة JSON على /api/nabd/analytics.",
@@ -240,7 +244,7 @@ AR = {
     "Promise broken": "وعد مُخلّ به", "Follow-ups due today": "مهام متابعة مستحقة اليوم",
     "Open follow-ups due today or overdue: promises to check, call-backs, plan checks and escalations":
         "مهام المتابعة المفتوحة المستحقة اليوم أو المتأخرة: وعود للتحقق منها، ومعاودة اتصال، وتحقق من الخطط، وتصعيد",
-    "AI calls": "مكالمات الذكاء الاصطناعي", "SMS reminders": "الرسائل النصية التذكيرية",
+    "AI calls": "مكالمات الذكاء الاصطناعي", "WhatsApp reminders": "تذكيرات واتساب",
     "Awaiting a colleague": "بانتظار أحد الزملاء", "All hand-offs": "جميع التحويلات",
     # customer page: follow-ups, promised date, demo numbers
     "Open follow-ups": "مهام المتابعة المفتوحة", "Open the Follow-up tab →": "فتح تبويب المتابعة ←",
@@ -361,8 +365,8 @@ AR.update({
     "Nothing urgent right now.": "لا شيء عاجل الآن.",
     # Early-warning workflow results: dashboard card, Insights, Appian branch tasks, client page
     "Workflow": "مسار المتابعة",
-    "The early-warning workflow for this client: Awn call, SMS or branch task in Appian, then the result that feeds the Nabd risk analysis":
-        "مسار الإنذار المبكر لهذا العميل: اتصال عون أو رسالة نصية أو مهمة للفرع في Appian، ثم النتيجة التي تغذّي تحليل مخاطر نبض",
+    "The early-warning workflow for this client: Awn call, WhatsApp reminder or branch task in Appian, then the result that feeds the Nabd risk analysis":
+        "مسار الإنذار المبكر لهذا العميل: اتصال عون أو تذكير واتساب أو مهمة للفرع في Appian، ثم النتيجة التي تغذّي تحليل مخاطر نبض",
     "Awn call started": "بدأ اتصال عون", "Waiting for the due date": "بانتظار تاريخ الاستحقاق", "Open branch task": "مهمة فرع مفتوحة",
     "Reschedule": "إعادة جدولة", "Change Due Date": "تغيير تاريخ الاستحقاق", "Postpone": "تأجيل", "Grace Period": "فترة سماح",
     "Branch deadline": "مهلة الفرع", "Started": "البدء",

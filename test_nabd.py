@@ -288,8 +288,11 @@ import awn  # noqa: E402
 ctx = {"customer_ref": "999009999", "name": "Lina", "phone": "+962 70 111 2222", "language": "ar", "product": "loan",
        "amount": "120", "due": "2026-12-01", "scenario": "salary", "funds_ok": False, "options": []}
 assert awn.mode() == "simulation" and awn.place_call(ctx) == awn.place_call(ctx)
-sms = awn.send_sms(ctx)
-assert "120 JOD" in sms["text"] and "دينار" in sms["text"] and sms["mode"] == "simulation"
+sms = awn.send_whatsapp(ctx)
+assert "120 JOD" in sms["text"] and "دينار" in sms["text"] and sms["mode"] == "simulation" and sms == awn.send_whatsapp(ctx)
+assert all(b in sms["text"] for pair in awn.REPLY_BUTTONS.values() for b in pair) and sms["reply"] in ("pay", "human", None)
+_r = [awn.send_whatsapp({**ctx, "customer_ref": str(i)})["reply"] for i in range(400)]      # all three replies happen
+assert {"pay", "human", None} == set(_r) and 0.4 < _r.count("pay") / 400 < 0.6
 awn.save_config("https://awn.test.internal", "awn-test-key-123456")
 calls = {}
 def fake_awn(req, timeout):  # noqa: E302
@@ -969,11 +972,14 @@ awn.place_call = lambda ctx: {"ref": "SIM-CALL-1", "answered": True, "intent": "
 counts = _app.run_awn(con)
 awn.place_call = real_call
 called = [r for r in cands if (r["override_tier"] or r["tier"]) in ("High", "Medium")]                  # Awn calls these
-assert counts.get("transferred") == counts.get("branch_task") == len(called), (counts, len(called))
+assert counts.get("transferred") == len(called), (counts, len(called))
+# Low-risk clients short of funds (not called) get a tracked WhatsApp reminder: each one waits for its due date or, after
+# "I need to speak to a person", becomes a branch task; every branch task has its answer at once.
+assert counts["whatsapp"] == counts["branch_task"] - counts["transferred"] + counts.get("waiting_due_date", 0), counts
+assert counts.get("branch_resolved") == counts["branch_task"], counts
 for r in called:                                                                            # the branch task replaces the call-back
     assert ("awn_handoff", day(0)) not in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
 assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= sum(r["unpaid"] for r in cands)
-assert counts.get("branch_resolved") == len(called), counts                                  # the branch's answer is in at once
 assert all(tuple(con.execute("SELECT channel, state IN ('PAID', 'ACTION_TAKEN', 'NOT_PAID'), resolved_by LIKE 'Branch %' FROM workflows "
                              "WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone())
            == ("branch", 1, 1) for r in called)                                             # transferred -> the branch, in Appian -> result
@@ -1150,7 +1156,7 @@ assert W.on_call(wcon, wf_new("W1b"), "paid")["channel"] == "promise"
 # Branch 1B: promised -> waiting -> due date -> PAID / NOT_PAID
 w2 = W.on_call(wcon, wf_new("W2", "2026-12-07"), "promise_to_pay")
 assert (w2["state"], w2["channel"]) == ("WAITING_DUE_DATE", "promise")
-# Branch 2: no answer -> SMS -> waiting
+# Branch 2: no answer -> WhatsApp -> waiting
 w3 = W.on_call(wcon, wf_new("W3", "2026-12-07"), "no_answer", send_sms=lambda: "SMS-1")
 assert (w3["state"], w3["channel"], w3["sms_ref"]) == ("WAITING_DUE_DATE", "sms", "SMS-1")
 _pay["W2"] = True
@@ -1184,7 +1190,7 @@ except W.Invalid:
 wcon.commit()
 A = W.analytics(wcon)
 assert A["overall"]["total"] == 7 and A["overall"]["PAID"] == 3 and A["overall"]["ACTION_TAKEN"] == 2 and A["overall"]["NOT_PAID"] == 2
-assert abs(A["overall"]["commitment_pct"] - 5 / 7) < 1e-9 and A["by_channel"]["SMS"]["NOT_PAID"] == 1
+assert abs(A["overall"]["commitment_pct"] - 5 / 7) < 1e-9 and A["by_channel"]["WhatsApp"]["NOT_PAID"] == 1
 assert A["by_branch"]["101"]["total"] == 7 and A["open"] == {"WAITING_DUE_DATE": 1}
 # Webhooks: token required; invalid input is a 422 and changes nothing
 anon = app.test_client()
@@ -1201,11 +1207,24 @@ assert r.status_code == 200 and r.get_json()["state"] == "WAITING_DUE_DATE"
 assert anon.post("/api/awn/calls/NOPE/outcome", json={"outcome": "paid"}, headers=tok_hdr).status_code == 404
 assert anon.get("/api/nabd/analytics").status_code == 401 and anon.get("/api/nabd/analytics", headers=tok_hdr).get_json()["overall"]["total"] == 8
 assert client_for("risk1")[0].get("/api/nabd/analytics").status_code == 200
+for _c, _ref in (("W10", "WA-10"), ("W11", "WA-11")):                                    # WhatsApp reply buttons, from Awn
+    W.on_call(wcon, W.start(wcon, _c, "2026-12-20", 100, "102"), "no_answer", send_sms=lambda r=_ref: r)
+wcon.commit()
+_wa = lambda ref: connect().execute("SELECT * FROM workflows WHERE sms_ref = ?", (ref,)).fetchone()  # noqa: E731
+assert anon.post("/api/awn/messages/WA-10/reply", json={"reply": "pay"}).status_code == 401
+r = anon.post("/api/awn/messages/WA-10/reply", json={"reply": "maybe"}, headers=tok_hdr)
+assert r.status_code == 422 and _wa("WA-10")["wa_reply"] is None
+r = anon.post("/api/awn/messages/WA-10/reply", json={"reply": "pay"}, headers=tok_hdr)
+assert r.status_code == 200 and r.get_json()["state"] == "WAITING_DUE_DATE" and _wa("WA-10")["wa_reply"] == "pay"
+r = anon.post("/api/awn/messages/WA-11/reply", json={"reply": "human"}, headers=tok_hdr)
+assert r.status_code == 200 and r.get_json()["channel"] == "branch" and r.get_json()["task_ref"]
+assert _wa("WA-11")["state"] in W.TERMINAL                                                 # the branch answer is in at once
+assert anon.post("/api/awn/messages/WA-10/reply", json={"reply": "human"}, headers=tok_hdr).status_code == 422   # one reply only
 page = client_for("lead1")[0].get("/followups?tab=branch").get_data(as_text=True)
 assert "Appian branch tasks" in page and "Deadline (2 working days)" in page
 for url in ("/followups?tab=awn", "/followups?tab=branch", "/followups", "/settings"):          # no "simulation" wording on screen
     shown_txt = re.sub(r"<[^>]+>", " ", client_for("risk1")[0].get(url).get_data(as_text=True)).lower()
-    assert "simulat" not in shown_txt and "محاكاة" not in shown_txt, url
+    assert "simulat" not in shown_txt and "محاكاة" not in shown_txt and not re.search(r"\bsms\b", shown_txt), url
 assert "Nabd risk analysis: payment commitment" in client_for("risk1")[0].get("/insights").get_data(as_text=True)
 wcon.execute("DELETE FROM workflows"); wcon.commit()
 assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a working day"                # Friday: no calls
@@ -1242,6 +1261,22 @@ _late = W.on_call(wcon, wf_new("B99", "2026-12-21"), "transferred", today=_d(202
 assert W.sla_monitor(wcon, _d(2026, 12, 15)) == 1 and sum(W.demo_resolve(wcon).values()) == 1   # missed run: overdue, then answered
 W.on_call(wcon, wf_new("B98", "2026-12-21"), "no_answer", send_sms=lambda: "S")         # other channels: SMS, promise
 _pay["B98"] = True; W.evaluate_due(wcon, _d(2026, 12, 21))
+# WhatsApp replies: 1 "will pay on time" -> promise checked on the due date; 2 "a person" -> stage 3, an Appian branch task
+_wp = W.on_call(wcon, wf_new("B97", "2026-12-21"), "message_only", send_sms=lambda: "S97")   # Low risk short of funds: no call
+assert (_wp["state"], _wp["channel"], _wp["wa_reply"]) == ("WAITING_DUE_DATE", "sms", None)
+_wp = W.on_reply(wcon, _wp, "pay")
+assert (_wp["state"], _wp["channel"], _wp["wa_reply"]) == ("WAITING_DUE_DATE", "sms", "pay")
+for _bad in (lambda: W.on_reply(wcon, _wp, "human"), lambda: W.on_reply(wcon, wf_new("B95", "2026-12-21"), "pay")):
+    try:
+        _bad(); raise AssertionError("one reply per waiting reminder")
+    except W.Invalid:
+        pass
+_wh = W.on_reply(wcon, W.on_call(wcon, wf_new("B96", "2026-12-21"), "no_answer", send_sms=lambda: "S96"), "human", today=_d(2026, 12, 10))
+assert (_wh["state"], _wh["channel"], _wh["wa_reply"], _wh["sla_deadline"]) == ("BRANCH_TASK", "branch", "human", "2026-12-14") and _wh["task_ref"]
+assert sum(W.demo_resolve(wcon).values()) == 1 and W.get(wcon, _wh["id"])["state"] in W.TERMINAL
+_pay["B97"] = False; W.evaluate_due(wcon, _d(2026, 12, 21))
+assert W.get(wcon, _wp["id"])["state"] == "NOT_PAID"                                     # promised, not paid: not paid
+wcon.execute("DELETE FROM workflows WHERE CUSTOMER_NO = 'B95'")
 wcon.commit()
 # Whole percentages: always add up to 100, Commitment = Paid + Action taken, each part within 1 point of the exact share.
 for p_ in range(8):
@@ -1259,12 +1294,16 @@ for p_ in range(8):
 assert W.whole_pcts({"PAID": 1, "ACTION_TAKEN": 1, "NOT_PAID": 1}) == {"PAID": 34, "ACTION_TAKEN": 33, "NOT_PAID": 33, "commitment": 67}
 A = W.analytics(wcon)
 o = A["overall"]
-assert o["total"] == 62 == o["PAID"] + o["ACTION_TAKEN"] + o["NOT_PAID"] and abs(o["paid_pct"] + o["action_pct"] + o["not_paid_pct"] - 1) < 1e-9
+assert o["total"] == 64 == o["PAID"] + o["ACTION_TAKEN"] + o["NOT_PAID"] and abs(o["paid_pct"] + o["action_pct"] + o["not_paid_pct"] - 1) < 1e-9
 for g_ in [o, *A["by_channel"].values(), *A["by_branch"].values()]:
     assert sum(g_["pct"][k] for k in ("PAID", "ACTION_TAKEN", "NOT_PAID")) == 100
     assert abs(g_["commitment_pct"] - (g_["PAID"] + g_["ACTION_TAKEN"]) / g_["total"]) < 1e-9
 assert sum(g_["total"] for g_ in A["by_channel"].values()) == o["total"] == sum(g_["total"] for g_ in A["by_branch"].values())
-assert A["by_channel"]["SMS"]["PAID"] == 1 and [k for k, _ in A["channels"]] == list(W.CHANNELS.values())
+_rp = dict(A["wa_replies"])
+assert [k for k, _ in A["wa_replies"]] == list(W.REPLIES.values()) and _rp["Will pay on time"]["NOT_PAID"] == 1
+assert _rp["Asked for a person"]["total"] == 1 and _rp["No reply"]["PAID"] == 1
+assert _rp["Will pay on time"]["total"] + _rp["No reply"]["total"] == A["by_channel"]["WhatsApp"]["total"]
+assert A["by_channel"]["WhatsApp"]["NOT_PAID"] == 1 and [k for k, _ in A["channels"]] == list(W.CHANNELS.values())
 assert sum(a["n"] for a in A["actions"].values()) == o["ACTION_TAKEN"] and "PAID" not in A["actions"]
 if "GRACE_PERIOD" in A["actions"]:
     assert 1 <= A["actions"]["GRACE_PERIOD"]["avg_grace"] <= 15
@@ -1297,7 +1336,7 @@ for url in ("/", "/followups?tab=awn", "/followups?tab=branch", "/followups", "/
     seen = re.sub(r"<[^>]+>", " ", client_for("risk1")[0].get(url).get_data(as_text=True))
     assert not re.search(r"(?i)demo|تجريبي", seen.replace("إرسال تجريبي", "")), url
 
-# 41. No answer -> SMS -> core banking checks the payment on the due date (new calls and earlier ones).
+# 41. No answer -> WhatsApp -> core banking checks the payment on the due date (new calls and earlier ones).
 nc = connect()
 cid41 = nc.execute("SELECT CUSTOMER_NO FROM customers LIMIT 1").fetchone()[0]
 nc.execute("DELETE FROM workflows WHERE CUSTOMER_NO = ?", (cid41,))
@@ -1311,9 +1350,9 @@ nc.execute("INSERT INTO followups (CUSTOMER_NO, kind, due_date, created_at, sour
 nc.commit()
 assert app_mod.no_answers_to_due_check(nc) == 1 and app_mod.no_answers_to_due_check(nc) == 0       # one per installment, once
 w41 = nc.execute("SELECT * FROM workflows WHERE CUSTOMER_NO = ? AND due_date = '2026-12-03'", (cid41,)).fetchone()
-assert (w41["state"], w41["channel"], w41["sms_ref"], w41["call_ref"]) == ("WAITING_DUE_DATE", "sms", "SMS-41", "CALL-41b")  # no second SMS
+assert (w41["state"], w41["channel"], w41["sms_ref"], w41["call_ref"]) == ("WAITING_DUE_DATE", "sms", "SMS-41", "CALL-41b")  # no second reminder
 steps = [r[0] for r in nc.execute("SELECT next_step FROM action_log WHERE id IN (?, ?)", (c_old, c_new))]
-assert all(x == "SMS sent (SMS-41); core banking checks the payment on the due date, 03/12/2026" for x in steps), steps
+assert all(x == "WhatsApp sent (SMS-41); core banking checks the payment on the due date, 03/12/2026" for x in steps), steps
 assert nc.execute("SELECT status, result FROM followups WHERE source_id = ? AND kind = 'retry'", (c_new,)).fetchone()[:] == ("closed", "superseded")
 W.payment_status = lambda wf: (False, "test")
 assert W.evaluate_due(nc, _d(2026, 12, 3))["NOT_PAID"] >= 1 and W.get(nc, w41["id"])["state"] == "NOT_PAID"     # checked on the due date

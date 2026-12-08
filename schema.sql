@@ -206,7 +206,8 @@ CREATE TABLE IF NOT EXISTS workflows (
     state TEXT NOT NULL CHECK (state IN ('CALL_INITIATED', 'WAITING_DUE_DATE', 'BRANCH_TASK', 'PAID', 'ACTION_TAKEN', 'NOT_PAID')),
     channel TEXT CHECK (channel IN ('awn_direct', 'promise', 'sms', 'branch')),
     call_ref TEXT,                       -- Awn call
-    sms_ref TEXT,                        -- Awn SMS (no answer)
+    sms_ref TEXT,                        -- Awn WhatsApp reminder (no answer, or Low risk short of funds)
+    wa_reply TEXT CHECK (wa_reply IN ('pay', 'human')),  -- the client's WhatsApp reply button
     task_ref TEXT,                       -- Appian task (branch)
     sla_deadline TEXT,                   -- created + 2 working days
     sla_breached INTEGER NOT NULL DEFAULT 0,

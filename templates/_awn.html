@@ -1,23 +1,24 @@
 {# Follow-up -> Awn calls: formerly the Action Log page. #}
 {% set OUT = {"promise_to_pay": "Promise to pay", "plan_agreed": "Plan agreed", "transferred": "Transferred to a person",
-              "declined": "Declined support", "no_answer": "No answer", "sent": "Reminder sent", "failed": "Failed"} %}
+              "declined": "Declined support", "no_answer": "No answer", "sent": "Reminder sent", "failed": "Failed",
+              "will_pay": "Will pay on time", "asked_for_human": "Asked for a person"} %}
 {% set OUT_CLS = {"promise_to_pay": "v-agree", "plan_agreed": "v-agree", "transferred": "v-disagree", "declined": "v-review",
-                  "no_answer": "v-review", "sent": "v-agree", "failed": "v-disagree"} %}
-<section class="card awn-intro" tabindex="0" data-tip="{{ t('Every call and SMS by Awn, what customers said, and the solutions given') }}">
+                  "no_answer": "v-review", "sent": "v-agree", "failed": "v-disagree", "will_pay": "v-agree", "asked_for_human": "v-disagree"} %}
+<section class="card awn-intro" tabindex="0" data-tip="{{ t('Every call and WhatsApp message by Awn, what customers said, and the solutions given') }}">
   <div class="eyebrow">{{ t('Awn calls') }} · Nabd + Awn</div>
   <h2>{{ t('What we did, and what customers told us') }}</h2>
-  <p>The day before an installment is due (or on the report date when an installment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind SMS reminder when the balance can't cover the payment. Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
+  <p>The day before an installment is due (or on the report date when an installment is unpaid), Awn (our AI agents) calls High-risk customers, listens, offers an approved solution or hands the call to a colleague, and sends a kind WhatsApp reminder when a customer doesn't answer or the balance can't cover the payment. The customer can reply "Yes, I will pay on time" (Nabd checks the payment on the due date) or "I need to speak to a person" (a task for their branch in Appian). Every action and every customer answer is logged here and in the customer's contact history, and each outcome becomes a follow-up task like a staff contact.</p>
 </section>
 
 {% if mode == 'simulation' %}
-<p class="note"><b>{{ t('Not connected yet.') }}</b> Awn isn't linked to the call centre, so no real call or SMS is made: outcomes are generated to show the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
+<p class="note"><b>{{ t('Not connected yet.') }}</b> Awn isn't linked to the call centre, so no real call or WhatsApp message is made: outcomes are generated to show the flow{% if user.role == 'risk' %}. Connect Awn in <a href="{{ url_for('settings') }}#awn">Settings</a>{% else %}; credit risk connects Awn in Settings{% endif %}.</p>
 {% endif %}
 
 <div class="tiles">
-  <div class="tile" tabindex="0" data-tip="Every action Awn took for your customers: calls and SMS reminders."><b>{{ stats.total }}</b><span>actions logged</span></div>
+  <div class="tile" tabindex="0" data-tip="Every action Awn took for your customers: calls and WhatsApp reminders."><b>{{ stats.total }}</b><span>actions logged</span></div>
   <div class="tile" tabindex="0" data-tip="AI calls placed, and the share the customer answered."><b>{{ stats.calls }}</b><span>calls{% if stats.answer_pct is not none %}, {{ stats.answer_pct }}% answered{% endif %}</span></div>
   <div class="tile t-watch" tabindex="0" data-tip="Calls that ended with a promise to pay or an agreed plan."><b>{{ stats.resolved }}</b><span>resolved by Awn (promise or plan)</span></div>
-  <div class="tile" tabindex="0" data-tip="Kind reminders sent because the balance could not cover the installment."><b>{{ stats.sms }}</b><span>SMS reminders (funds short)</span></div>
+  <div class="tile" tabindex="0" data-tip="Kind WhatsApp reminders: the customer did not answer Awn's call, or the balance could not cover the installment."><b>{{ stats.sms }}</b><span>WhatsApp reminders</span></div>
   <div class="tile t-high" tabindex="0" data-tip="Calls Awn handed to a person (distress, job loss, dispute, or the customer asked) still waiting for a call-back."><b>{{ stats.awaiting }}</b><span>awaiting a colleague</span></div>
 </div>
 
@@ -35,7 +36,7 @@
 {% endif %}
 
 <nav class="tabs" aria-label="{{ t('Filter') }}">
-  {% for key, label in (('all', 'All'), ('calls', 'AI calls'), ('sms', 'SMS reminders'), ('awaiting', 'Awaiting a colleague'), ('human', 'All hand-offs')) %}
+  {% for key, label in (('all', 'All'), ('calls', 'AI calls'), ('sms', 'WhatsApp reminders'), ('awaiting', 'Awaiting a colleague'), ('human', 'All hand-offs')) %}
   <a href="{{ url_for('followups_page', tab='awn', show=key, **keep) }}" class="{{ 'on' if show == key }}">{{ t(label) }}{% if key == 'awaiting' %} ({{ stats.awaiting }}){% endif %}</a>{% endfor %}
 </nav>
 
@@ -48,9 +49,9 @@
     <td class="nowrap small">{{ a.at|dt }}{% if a.mode == 'simulation' %}<div class="muted">{{ t('not a real call') }}</div>{% endif %}</td>
     <td class="nowrap"><a href="{{ url_for('customer', cid=a.CUSTOMER_NO) }}">{{ a.CUSTOMER_NO }}</a><div class="small muted">{{ a.CUSTOMER_NAME1 }}</div></td>
     <td class="small">{{ a.trigger|dt_text }}</td>
-    <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}SMS{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>
+    <td class="nowrap">{% if a.channel == 'call' %}AI call{% else %}WhatsApp{% endif %}<div class="small muted">{{ a.ref or '' }}</div></td>
     <td class="small">{{ a.feedback or '–' }}</td>
-    <td class="small">{% if a.channel == 'sms' %}<details><summary>Kind reminder (Arabic + English)</summary><div class="sms-text">{{ a.solution|dt_text }}</div></details>
+    <td class="small">{% if a.channel == 'sms' %}<details><summary>Kind reminder with two reply options (Arabic + English)</summary><div class="sms-text">{{ a.solution|dt_text }}</div></details>
       {% else %}{{ a.solution or '–' }}{% endif %}
       {% set tr = a.transcript|fromjson %}{% if tr|length > 1 %}<details><summary>Call transcript</summary><ul class="transcript">{% for who, said in tr %}<li><b>{{ who }}:</b> {{ said|dt_text }}</li>{% endfor %}</ul></details>{% endif %}</td>
     <td class="nowrap"><span class="status {{ OUT_CLS.get(a.outcome, '') }}">{{ OUT.get(a.outcome, a.outcome) }}</span>

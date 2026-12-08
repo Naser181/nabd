@@ -3,7 +3,9 @@
     7 working days before the due date  ->  Awn calls (High and Medium)                        state CALL_INITIATED
     1  Answered, paid                   ->  checked in core banking -> PAID                    channel awn_direct
        Answered, promised to pay        ->  WAITING_DUE_DATE -> core banking on the due date   channel promise
-    2  No answer                        ->  SMS -> WAITING_DUE_DATE -> core banking            channel sms
+    2  No answer (or a Low-risk client  ->  WhatsApp -> WAITING_DUE_DATE -> core banking       channel sms (WhatsApp)
+       short of funds: no call)             reply 1, will pay on time: promise, checked on the due date
+                                            reply 2, needs a person: stage 3, an Appian branch task
     3  Human interaction                ->  Appian task for the client's branch, 2-working-day SLA       channel branch
        (transferred, plan agreed or      ->  resolved in Appian: ACTION_TAKEN (RESCHEDULE, CHANGE_DUE_DATE, POSTPONE,
         declined on the call)                GRACE_PERIOD <= 15 days) or PAID, else NOT_PAID
@@ -24,9 +26,12 @@ from datetime import date, datetime, timedelta
 STATES = ("CALL_INITIATED", "WAITING_DUE_DATE", "BRANCH_TASK", "PAID", "ACTION_TAKEN", "NOT_PAID")
 TERMINAL = ("PAID", "ACTION_TAKEN", "NOT_PAID")
 ACTIONS = ("RESCHEDULE", "CHANGE_DUE_DATE", "POSTPONE", "GRACE_PERIOD", "PAID")
-CHANNELS = {"awn_direct": "Awn direct", "promise": "Promised to pay", "sms": "SMS", "branch": "Branch resolution"}
+# ponytail: the reminder channel keeps its key "sms" (CHECK constraints on workflows and action_log; SQLite cannot alter
+# them in place) and is labelled WhatsApp everywhere on screen. Rename the key with a table rebuild if it ever matters.
+CHANNELS = {"awn_direct": "Awn direct", "promise": "Promised to pay", "sms": "WhatsApp", "branch": "Branch resolution"}
+REPLIES = {"pay": "Will pay on time", "human": "Asked for a person", "none": "No reply"}  # WhatsApp reply buttons
 LEAD_DAYS, SLA_DAYS, MAX_GRACE = 7, 2, 15
-CALL_TO_BRANCH = {"paid": None, "promise_to_pay": None, "no_answer": None,  # every other Awn outcome needs a person
+CALL_TO_BRANCH = {"paid": None, "promise_to_pay": None, "no_answer": None, "message_only": None,  # every other one needs a person
                   "transferred": "branch", "plan_agreed": "branch", "declined": "branch"}
 # Fixed-date public holidays in Jordan; the bank adds the Islamic holidays (they move each year) to holidays.txt.
 FIXED_HOLIDAYS = ((1, 1), (5, 1), (5, 25), (12, 25))
@@ -112,9 +117,11 @@ def payment_status(wf):
     if mode("core_banking") == "live":
         r = _call("core_banking", "GET", f"/v1/installments?customer_no={wf['CUSTOMER_NO']}&due_date={wf['due_date']}")
         return bool(r.get("paid")), "live"
-    # Simulation, seeded so a re-run gives the same answer: promises are kept more often than SMS-only reminders.
+    # Simulation, seeded so a re-run gives the same answer: promises (on the call or WhatsApp reply 1) are kept more often
+    # than reminders with no reply.
     rng = random.Random(f"pay-{wf['CUSTOMER_NO']}-{wf['due_date']}")
-    return rng.random() < {"awn_direct": 0.97, "promise": 0.8, "sms": 0.65}.get(wf["channel"], 0.6), "simulation"
+    promised = wf["channel"] == "promise" or (wf["channel"] == "sms" and "wa_reply" in wf.keys() and wf["wa_reply"] == "pay")
+    return rng.random() < (0.8 if promised else {"awn_direct": 0.97, "sms": 0.65}.get(wf["channel"], 0.6)), "simulation"
 
 
 def create_branch_task(wf, reason):
@@ -155,7 +162,8 @@ def start(con, cid, due_date, amount, branch_code, call_ref=None):
 
 
 def on_call(con, wf, outcome, send_sms=None, today=None):
-    """Awn's call outcome -> the next state. send_sms(): sends the reminder, returns its reference (branch 2)."""
+    """Awn's call outcome -> the next state. send_sms(): sends the WhatsApp reminder, returns its reference (branch 2).
+    "message_only": a Low-risk client Awn does not call, whose balance cannot cover the installment: WhatsApp only."""
     if wf["state"] != "CALL_INITIATED":
         raise Invalid(f"call outcome for a workflow in {wf['state']}")
     if outcome not in CALL_TO_BRANCH:
@@ -165,11 +173,26 @@ def on_call(con, wf, outcome, send_sms=None, today=None):
         return _set(con, wf, state="PAID" if paid else "WAITING_DUE_DATE", channel="awn_direct" if paid else "promise")
     if outcome == "promise_to_pay":                                            # 1B: check on the due date
         return _set(con, wf, state="WAITING_DUE_DATE", channel="promise")
-    if outcome == "no_answer":                                                 # 2: SMS, then the due date
+    if outcome in ("no_answer", "message_only"):                              # 2: WhatsApp, then the due date
         return _set(con, wf, state="WAITING_DUE_DATE", channel="sms", sms_ref=send_sms() if send_sms else None)
     sla = add_working_days(today or date.today(), SLA_DAYS).isoformat()        # 3: the client's branch, in Appian
     wf = _set(con, wf, state="BRANCH_TASK", channel="branch", sla_deadline=sla)
     ref, _ = create_branch_task(wf, outcome)
+    return _set(con, wf, task_ref=ref)
+
+
+def on_reply(con, wf, reply, today=None):
+    """The client's WhatsApp reply. "pay": a promise, still checked in core banking on the due date. "human": stage 3,
+    a task for the client's branch in Appian (2-working-day SLA). One reply per reminder."""
+    if wf["state"] != "WAITING_DUE_DATE" or wf["channel"] != "sms" or wf["wa_reply"]:
+        raise Invalid("a WhatsApp reply needs a reminder still waiting for its due date, not answered yet")
+    if reply == "pay":
+        return _set(con, wf, wa_reply="pay")
+    if reply != "human":
+        raise Invalid("reply must be pay or human")
+    sla = add_working_days(today or date.today(), SLA_DAYS).isoformat()
+    wf = _set(con, wf, wa_reply="human", state="BRANCH_TASK", channel="branch", sla_deadline=sla)
+    ref, _ = create_branch_task(wf, "whatsapp_human")
     return _set(con, wf, task_ref=ref)
 
 
@@ -250,7 +273,7 @@ def due_window(today=None, hol=None):
 
 
 def evaluate_due(con, today=None):
-    """Daily: every promise or SMS whose due date has come -> PAID / NOT_PAID from core banking."""
+    """Daily: every promise or WhatsApp reminder whose due date has come -> PAID / NOT_PAID from core banking."""
     today = (today or date.today()).isoformat()
     n = {"PAID": 0, "NOT_PAID": 0}
     for wf in con.execute("SELECT * FROM workflows WHERE state = 'WAITING_DUE_DATE' AND due_date <= ?", (today,)).fetchall():
@@ -293,7 +316,11 @@ def analytics(con, where="", args=()):
                           args).fetchone()[0]
     actions = {k: {"n": n, "avg_grace": g} for k, n, g in con.execute(
         f"SELECT w.action_type, COUNT(*), AVG(w.grace_days) {base} AND w.state = 'ACTION_TAKEN' GROUP BY 1 ORDER BY 2 DESC", args)}
+    # WhatsApp results by the client's reply ("asked for a person" ones were closed by their branch)
+    replies = pack(con.execute(f"SELECT COALESCE(w.wa_reply, 'none'), w.state, COUNT(*) {base} "
+                               f"AND (w.channel = 'sms' OR w.wa_reply IS NOT NULL) GROUP BY 1, 2", args))
     return {"overall": overall, "by_channel": {CHANNELS.get(k, k): v for k, v in by_channel.items()},
+            "wa_replies": [(label, replies.get(k)) for k, label in REPLIES.items()] if replies else [],
             "by_branch": by_branch, "open": open_, "branch_overdue": overdue, "actions": actions,
             "channels": [(label, by_channel.get(k)) for k, label in CHANNELS.items()]}  # fixed order, None = no results yet
 

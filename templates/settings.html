@@ -48,7 +48,7 @@
     {% if awn_mode == 'live' %}<span class="status v-agree">Connected · {{ awn_url }} · key {{ awn_key }}</span>
     {% else %}<span class="status v-review">Not connected</span>{% endif %}
   </div>
-  <p class="small muted">With Awn connected, Nabd's daily run places real AI calls (<code>POST /v1/calls</code>) and sends real SMS (<code>POST /v1/messages</code>). Awn says it is the bank's virtual assistant, respects the contact limits and transfers to a colleague on request, distress, job loss or a dispute. The key is stored on this server only and never shown again. Confirm permitted calling hours and CBJ rules for automated calls before connecting.</p>
+  <p class="small muted">With Awn connected, Nabd's daily run places real AI calls (<code>POST /v1/calls</code>) and sends real WhatsApp reminders (<code>POST /v1/messages</code>). Awn says it is the bank's virtual assistant, respects the contact limits and transfers to a colleague on request, distress, job loss or a dispute. The key is stored on this server only and never shown again. Confirm permitted calling hours and CBJ rules for automated calls before connecting.</p>
   <div class="jev-forms">
     <form method="post" action="{{ url_for('awn_settings') }}" class="jev-key" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">

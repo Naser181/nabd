@@ -1,7 +1,7 @@
 """Follow-up tasks: closing the loop from alert to call to commitment to check, and kept or broken.
 
 A task is created in one place, `on_contact`, for every logged outcome (staff contacts, one-click outcomes, hand-off
-call-backs and Awn's own calls and SMS). Staff close tasks from the Follow-up tab; the next monthly Retail DATA sheet
+call-backs and Awn's own calls and WhatsApp reminders). Staff close tasks from the Follow-up tab; the next monthly Retail DATA sheet
 closes the promises and plan checks it can answer (`check_sheet`). Control-group clients never get a task.
 """
 from datetime import date, datetime, timedelta

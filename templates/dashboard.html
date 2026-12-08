@@ -146,6 +146,14 @@
       {% if g %}{{ wf_stack(g, True) }}<span class="wf-n">{{ '{:,}'.format(g.total) }}</span><b class="wf-c" data-tip="{{ t('Commitment (paid + action taken)') }}" tabindex="0">{{ g.pct.commitment }}%</b>
       {% else %}<span class="wf-none muted small">{{ t('No results yet') }}</span><span></span><span></span>{% endif %}</div>{% endfor %}
   </div>
+  {% if wfa.wa_replies %}
+  <h3 tabindex="0" data-tip="{{ t("WhatsApp reminders by the client's reply. Asked for a person: the branch resolved it in Appian (also counted under Branch resolution).") }}">{{ t('WhatsApp replies') }}</h3>
+  <div class="wf-rows">{% for label, g in wfa.wa_replies %}
+    <div class="wf-row"><span class="wf-ch">{{ t(label) }}</span>
+      {% if g %}{{ wf_stack(g, True) }}<span class="wf-n">{{ '{:,}'.format(g.total) }}</span><b class="wf-c" data-tip="{{ t('Commitment (paid + action taken)') }}" tabindex="0">{{ g.pct.commitment }}%</b>
+      {% else %}<span class="wf-none muted small">{{ t('No results yet') }}</span><span></span><span></span>{% endif %}</div>{% endfor %}
+  </div>
+  {% endif %}
   {% set rows = [] %}{% for label, g in wfa.channels if g %}{% set _ = rows.append([label, '{:,}'.format(g.total), g.pct.PAID ~ '%', g.pct.ACTION_TAKEN ~ '%', g.pct.NOT_PAID ~ '%', g.pct.commitment ~ '%']) %}{% endfor %}
   {% set _ = rows.append(['All channels', '{:,}'.format(o.total), o.pct.PAID ~ '%', o.pct.ACTION_TAKEN ~ '%', o.pct.NOT_PAID ~ '%', o.pct.commitment ~ '%']) %}
   {{ table_view(t('Early-warning results'), ['Channel', 'Results', 'Paid', 'Action taken', 'Not paid', 'Commitment'], rows) }}
