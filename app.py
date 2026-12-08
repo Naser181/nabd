@@ -42,6 +42,8 @@ os.makedirs(INSTANCE, exist_ok=True)
 DB_PATH = os.environ.get("NABD_DB", os.path.join(INSTANCE, "nabd.db"))
 MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "model.joblib")
 RETAIL_MODEL_PATH = os.path.join(os.path.dirname(DB_PATH), "retail_model.joblib")
+# IT's nightly export of the Retail DATA sheet lands here; `flask daily-import` loads the newest one at 07:00.
+DAILY_DIR = os.environ.get("NABD_DAILY_DIR", os.path.join(os.path.dirname(DB_PATH), "daily"))
 TRAIN_LOCK = threading.Lock()  # one Retrain now at a time in this server
 evalagent.KEY_FILE = os.path.join(os.path.dirname(DB_PATH), "jev_key")
 awn.CONF_FILE = os.path.join(os.path.dirname(DB_PATH), "awn.json")
@@ -233,8 +235,11 @@ SCORE_UPSERT = """INSERT INTO scores (CUSTOMER_NO, scored_at, in_scope, probabil
 def _score_snapshot(con, bundle):
     """Score the Retail DATA portfolio: the early-warning model plus the sheet's own signals, per CUSTOMER_NO."""
     s, stamp, report = load_settings(con), now(), retail.latest_report(con)
-    # "Last month": the level on the previous sheet. Re-scoring the same sheet keeps it, a new sheet moves it on.
-    prev = {r["CUSTOMER_NO"]: (r["tier"] or "Already late") if r["report_date"] != report else r["prev_tier"]
+    # "Last month": the level on the last sheet of the previous month. Daily sheets within the same month keep it;
+    # the first sheet of a new month moves it on to the level the month ended with.
+    rep_m = (lambda d: d and (d.year, d.month))(retail.parse_date(report))
+    prev = {r["CUSTOMER_NO"]: (r["tier"] or "Already late")
+            if (lambda d: d and (d.year, d.month))(retail.parse_date(r["report_date"])) != rep_m else r["prev_tier"]
             for r in con.execute("SELECT CUSTOMER_NO, tier, prev_tier, report_date FROM scores")}
     per = {}  # one facility per client in today's sheet; with several, the riskiest decides
     for cid, in_scope, p, codes, overdue, why, scen in retail.score_portfolio(con, bundle, explain_from=s["tier_watch"]):
@@ -1061,7 +1066,9 @@ def settings():
                            awn_mode=awn.mode(), awn_url=awn.config().get("url"), awn_key=awn.masked_key(),
                            jev_masked=evalagent.masked_key(), jev_source=evalagent.key_source(),
                            jev_via=(evalagent.provider(evalagent.jev_key()), evalagent.endpoint(evalagent.jev_key())[1]) if evalagent.jev_key() else None,
-                           jev_test=session.pop("jev_test", None), sheets=sheets, job=IMPORT_JOB,
+                           jev_test=session.pop("jev_test", None), sheets=sheets, job=IMPORT_JOB, daily_dir=DAILY_DIR,
+                           daily_last=con.execute("SELECT at, action, detail FROM audit WHERE action LIKE 'daily import%' "
+                                                  "ORDER BY id DESC LIMIT 1").fetchone(),
                            dg=digest.public_config(), dg_ready=digest.configured(digest.config()),
                            dg_preview=digest.digest(con, request.url_root) if request.args.get("preview") == "digest" else None)
 
@@ -1558,11 +1565,12 @@ def run_retail(con, path, user_id=0, say=click.echo):
     assignments and last month's risk level are kept, and each alert shows how its risk moved since the last sheet.
     """
     say("Reading the sheet…")
+    had_sheet = retail.latest_report(con)  # a later sheet (daily or monthly) never replaces anyone's history
     n, dates = retail.import_csv(con, path)
     say("Training the new-lender model…")
     meta = retail.train(con, RETAIL_MODEL_PATH)
     new, total = retail.score(con, RETAIL_MODEL_PATH)
-    demo = con.execute("SELECT 1 FROM customer_month LIMIT 1").fetchone() or con.execute(
+    demo = con.execute("SELECT 1 FROM customer_month LIMIT 1").fetchone() or not had_sheet and con.execute(
         'SELECT 1 FROM customers c WHERE NOT EXISTS (SELECT 1 FROM retail_accounts r WHERE r."CUSTOMER_NO" = c.CUSTOMER_NO) '
         'LIMIT 1').fetchone()
     if demo:  # demo customers and their history go; the sheet's clients take their place
@@ -1881,6 +1889,45 @@ def workflow_run_cmd():
     """Daily early-warning workflow: SLA monitor, due-date check, 7-working-day Awn calls. Schedule once a day."""
     click.echo(f"Workflow ({awn.mode()} Awn, {workflow.mode('core_banking')} core banking, "
                f"{workflow.mode('appian')} Appian): {run_workflow(connect())}")
+
+
+def daily_import(con, folder=None, say=click.echo):
+    """The daily load (07:00, before the 09:00 workflow): the newest Retail DATA export in DAILY_DIR is imported,
+    retrained and re-scored like a manual upload, then moved to done/. Older unread exports are moved there too (only
+    the newest matters for today's calls). Daily sheets older than 31 days go, except each month's last one.
+    Returns the REPORT_DATEs imported, or None when IT's export has not arrived (yesterday's data stays)."""
+    folder = folder or DAILY_DIR
+    done = os.path.join(folder, "done")
+    os.makedirs(done, exist_ok=True)
+    files = sorted((os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".csv")), key=os.path.getmtime)
+    if not files:
+        audit(con, "daily import: no new file", f"Nothing in {folder}; Nabd keeps the last REPORT_DATE "
+                                                f"{show_date(retail.latest_report(con)) if retail.latest_report(con) else '-'}", user_id=0)
+        con.commit()
+        return None
+    n, dates, *_ = run_retail(con, files[-1], say=say)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for f in files:
+        os.replace(f, os.path.join(done, f"{stamp}-{os.path.basename(f)}"))
+    for f in os.listdir(done):  # the exports themselves: kept 31 days
+        p = os.path.join(done, f)
+        if os.path.getmtime(p) < datetime.now().timestamp() - 31 * 86400:
+            os.remove(p)
+    gone = retail.prune_reports(con)
+    audit(con, "daily import", f"{n:,} rows, REPORT_DATE {', '.join(show_date(d) for d in dates)}"
+          + (f"; {len(files) - 1} older export(s) skipped" if len(files) > 1 else "")
+          + (f"; removed daily sheets {', '.join(show_date(d) for d in gone)}" if gone else ""), user_id=0)
+    con.commit()
+    return dates
+
+
+@app.cli.command("daily-import")
+def daily_import_cmd():
+    """Load the newest Retail DATA export from the daily folder (schedule at 07:00, before workflow-run)."""
+    con = connect()
+    init_db(con)
+    dates = daily_import(con)
+    click.echo(f"Daily import: REPORT_DATE {', '.join(dates)}" if dates else f"Daily import: no new file in {DAILY_DIR}")
 
 
 @app.cli.command("init-db")

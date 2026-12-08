@@ -600,7 +600,7 @@ moved = con.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late'), prev_ti
 assert all(p == before.get(c) for c, _, p in moved if c in before), "prev_tier = last sheet's level"
 assert any(t != p for _, t, p in moved)                                                     # some risk moved
 page = risk.get("/settings").get_data(as_text=True)
-assert "Monthly Retail DATA upload" in page and "31/01/2026" in page and "31/12/2025" in page
+assert "Retail DATA: daily load" in page and "31/01/2026" in page and "31/12/2025" in page
 risk.post("/rescore", data={"csrf": rtok})                                                  # same sheet: keeps "last month"
 assert {c: p for c, _, p in con.execute("SELECT CUSTOMER_NO, tier, prev_tier FROM scores")} == {c: p for c, _, p in moved}
 page = lead.get("/alerts?tiers=all").get_data(as_text=True)
@@ -1358,5 +1358,31 @@ W.payment_status = lambda wf: (False, "test")
 assert W.evaluate_due(nc, _d(2026, 12, 3))["NOT_PAID"] >= 1 and W.get(nc, w41["id"])["state"] == "NOT_PAID"     # checked on the due date
 nc.execute("DELETE FROM workflows WHERE CUSTOMER_NO = ?", (cid41,)); nc.execute("DELETE FROM action_log WHERE ref LIKE '%-41%'"); nc.commit()
 assert "no_answers_to_due_check" in app_mod.run_workflow(connect(), _d(2026, 12, 11))
+
+# 42. Daily load: IT's newest export in the daily folder at 07:00; the risk move stays "since last month-end".
+dcon, _daily = connect(), os.path.join(tmp, "daily")
+assert _app.daily_import(dcon, _daily, say=lambda m: None) is None                     # IT's file not there yet: no change
+jan = {c: t for c, t in dcon.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late') FROM scores")}
+open(os.path.join(_daily, "older.csv"), "w").write("not read")                          # an unread older export
+_time.sleep(0.05)
+with open(path, encoding="utf-8") as f:                                                 # 1 Feb: December's figures
+    open(os.path.join(_daily, "retail_20260201.csv"), "w", encoding="utf-8", newline="").write(f.read().replace("12/31/2025", "2/1/2026"))
+assert _app.daily_import(dcon, _daily, say=lambda m: None) == ["2/1/2026"]
+assert sorted(os.listdir(_daily)) == ["done"] and len(os.listdir(os.path.join(_daily, "done"))) == 2   # both moved to done/
+_pv = dict(dcon.execute("SELECT CUSTOMER_NO, prev_tier FROM scores").fetchall())
+assert _pv == jan                                                                       # new month: vs 31 Jan
+feb1 = {c: t for c, t in dcon.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late') FROM scores")}
+assert feb1 != jan                                                                       # the levels did move
+open(os.path.join(_daily, "retail_20260202.csv"), "wb").write(data.replace(b"1/31/2026", b"2/2/2026"))
+assert _app.daily_import(dcon, _daily, say=lambda m: None) == ["2/2/2026"]
+assert {c: p for c, p in dcon.execute("SELECT CUSTOMER_NO, prev_tier FROM scores")}.items() <= jan.items()   # same month: still vs 31 Jan
+assert "daily import" in dcon.execute("SELECT action FROM audit ORDER BY id DESC LIMIT 1").fetchone()[0]
+# Retention: every day of the last 31 days, plus each month's last REPORT_DATE.
+import sqlite3  # noqa: E402
+pcon = sqlite3.connect(":memory:"); retail.ensure_tables(pcon)
+_days = ["1/15/2026", "1/30/2026", "2/10/2026", "2/27/2026", "3/1/2026", "3/20/2026", "3/31/2026"]
+pcon.executemany('INSERT INTO retail_accounts ("REPORT_DATE", "ACCOUNT") VALUES (?, ?)', [(d, f"A{i}") for i, d in enumerate(_days)])
+assert retail.prune_reports(pcon) == ["1/15/2026", "2/10/2026"]                          # 30 Jan and 27 Feb end their months
+assert sorted(r[0] for r in pcon.execute('SELECT "REPORT_DATE" FROM retail_accounts')) == sorted(["1/30/2026", "2/27/2026", "3/1/2026", "3/20/2026", "3/31/2026"])
 
 print("All Nabd checks passed.")

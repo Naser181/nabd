@@ -203,6 +203,12 @@ AR = {
     "No branch tasks yet. They appear when Awn hands a client to their branch.": "لا توجد مهام فروع بعد. تظهر عندما يحوّل عون عميلًا إلى فرعه.",
     "Nabd risk analysis: payment commitment": "تحليل نبض للمخاطر: الالتزام بالسداد", "commitment (paid + action taken)": "التزام (مدفوع + إجراء متخذ)",
     "By channel": "حسب القناة", "By branch_code": "حسب رمز الفرع", "Results": "النتائج", "Commitment": "الالتزام",
+    "The Retail DATA sheet builds Nabd's history: risk moves, real outcomes and better models":
+        "يبني كشف Retail DATA سجل نبض: تغيّر المخاطر والنتائج الفعلية ونماذج أفضل",
+    "Retail DATA: daily load": "Retail DATA: التحميل اليومي", "Daily load": "التحميل اليومي", "Last run": "آخر تشغيل",
+    "Upload by hand": "التحميل اليدوي",
+    "every day at 07:00, before the 09:00 calls, Nabd loads the newest Retail DATA export IT puts in this folder, retrains, re-scores every client and moves the file to done/. Nabd keeps every day of the last 31 days and the last day of each month.":
+        "كل يوم الساعة 07:00، قبل مكالمات الساعة 09:00، يحمّل نبض أحدث ملف Retail DATA تضعه تكنولوجيا المعلومات في هذا المجلد، ويعيد التدريب والتقييم لكل عميل، وينقل الملف إلى done/. يحتفظ نبض بكل يوم من آخر 31 يومًا وبآخر يوم من كل شهر.",
     "Awn direct": "عون مباشر", "Promised to pay": "وعد بالدفع", "WhatsApp": "واتساب", "Branch resolution": "حل الفرع",
     "Will pay on time": "سيدفع في الموعد", "Asked for a person": "طلب التحدث مع موظف", "No reply": "لم يرد",
     "WhatsApp replies": "ردود واتساب", "WhatsApp reply": "رد واتساب",

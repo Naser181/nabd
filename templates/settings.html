@@ -19,7 +19,7 @@
 
 <section class="card import-card" id="import" aria-labelledby="import-title">
   <div class="jev-head">
-    <h2 id="import-title" tabindex="0" data-tip="Each month's Retail DATA sheet builds Nabd's history: risk moves, real outcomes and better models">Monthly Retail DATA upload</h2>
+    <h2 id="import-title" tabindex="0" data-tip="{{ t("The Retail DATA sheet builds Nabd's history: risk moves, real outcomes and better models") }}">{{ t('Retail DATA: daily load') }}</h2>
     {% if job.running %}<span class="status v-review">Importing · {{ job.step }}</span>
     {% elif job.error %}<span class="status v-disagree">Import failed</span>
     {% elif job.done %}<span class="status v-agree">Imported</span>{% endif %}
@@ -27,7 +27,9 @@
   {% if job.running %}<p class="small">Started by {{ job.by }}. This page refreshes on its own; the rest of Nabd stays usable and shows last month's data until the import finishes.</p>
   {% elif job.error %}<p class="small due-urgent">{{ job.error }} Last month's data is unchanged.</p>
   {% elif job.done %}<p class="small">{{ job.done }}</p>{% endif %}
-  <p class="small muted">Upload each month's sheet (the same columns as today, saved as CSV). Nabd adds the new REPORT_DATE, retrains both models, re-scores every client and keeps contact history, overrides and collector assignments. Each alert then shows how its risk moved since the previous sheet. Re-uploading a REPORT_DATE replaces it.</p>
+  <p class="small"><b>{{ t('Daily load') }}:</b> {{ t('every day at 07:00, before the 09:00 calls, Nabd loads the newest Retail DATA export IT puts in this folder, retrains, re-scores every client and moves the file to done/. Nabd keeps every day of the last 31 days and the last day of each month.') }}
+    <code>{{ daily_dir }}</code>{% if daily_last %}<br>{{ t('Last run') }}: {{ daily_last.at|dt }} · {{ daily_last.detail|dt_text }}{% endif %}</p>
+  <p class="small muted">{{ t('Upload by hand') }}: upload a sheet (the same columns as today, saved as CSV). Nabd adds the new REPORT_DATE, retrains both models, re-scores every client and keeps contact history, overrides and collector assignments. Each alert then shows how its risk moved since the previous sheet. Re-uploading a REPORT_DATE replaces it.</p>
   {% if user.role == 'risk' %}
   <form method="post" action="{{ url_for('import_sheet') }}" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">

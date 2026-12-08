@@ -101,6 +101,25 @@ def latest_report(con):
     return max(ds, key=parse_date) if ds else None
 
 
+def prune_reports(con, keep_days=31):
+    """Daily sheets: keep every REPORT_DATE of the last `keep_days` days, and each month's last REPORT_DATE for good
+    (trends and training). Returns the REPORT_DATEs removed."""
+    ds = {d: parse_date(d) for (d,) in con.execute('SELECT DISTINCT "REPORT_DATE" FROM retail_accounts')}
+    ds = {k: v for k, v in ds.items() if v}
+    if not ds:
+        return []
+    month_end = {}
+    for k, v in ds.items():
+        if v > ds.get(month_end.get((v.year, v.month)), date.min):
+            month_end[(v.year, v.month)] = k
+    cut = max(ds.values()) - timedelta(days=keep_days)
+    gone = sorted((k for k, v in ds.items() if v <= cut and k not in month_end.values()), key=ds.get)
+    for t in ("retail_accounts", "retail_scores"):
+        con.executemany(f'DELETE FROM {t} WHERE "REPORT_DATE" = ?', [(k,) for k in gone])
+    con.commit()
+    return gone
+
+
 # ---------- parsing ----------
 
 def parse_date(v):
