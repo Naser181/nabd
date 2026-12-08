@@ -222,17 +222,15 @@ def demo_branch_resolution(wf):
     return "ACTION_TAKEN", kind, rng.choice((3, 5, 7, 7, 10, 10, 14, 15)) if kind == "GRACE_PERIOD" else None
 
 
-def demo_resolve(con, today=None, hol=None):
-    """Daily, while Appian is not connected: Nabd stands in for the branch. Rule: a task is answered once it is 1 working
-    day old (1 working day before its 2-working-day deadline), so a task the daily job missed still shows as overdue.
+def demo_resolve(con):
+    """While Appian is not connected, Nabd assumes the branch has entered its answer: every open branch task gets its
+    result as soon as it is opened, so each client has a branch result (well inside the 2-working-day SLA).
     Every answer goes through resolve_branch, so its checks apply; a closed task is never resolved again.
     Returns the counts by result (ACTION_TAKEN split by action type)."""
     n = {}
     if mode("appian") == "live":
         return n
-    hol = holidays() if hol is None else hol
-    upto = add_working_days(today or date.today(), SLA_DAYS - 1, hol).isoformat()  # deadline <= today + 1 working day
-    for wf in con.execute("SELECT * FROM workflows WHERE state = 'BRANCH_TASK' AND sla_deadline <= ?", (upto,)).fetchall():
+    for wf in con.execute("SELECT * FROM workflows WHERE state = 'BRANCH_TASK'").fetchall():
         outcome, kind, grace = demo_branch_resolution(wf)
         wf = resolve_branch(con, wf, outcome, kind, grace, by=f"Branch {wf['branch_code'] or '-'}",
                             note="Appian not connected yet: branch answer given by Nabd")

@@ -973,8 +973,10 @@ assert counts.get("transferred") == counts.get("branch_task") == len(called), (c
 for r in called:                                                                            # the branch task replaces the call-back
     assert ("awn_handoff", day(0)) not in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
 assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= sum(r["unpaid"] for r in cands)
-assert all(con.execute("SELECT state FROM workflows WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone()[0]
-           == "BRANCH_TASK" for r in called)                                               # transferred -> the branch, in Appian
+assert counts.get("branch_resolved") == len(called), counts                                  # the branch's answer is in at once
+assert all(tuple(con.execute("SELECT channel, state IN ('PAID', 'ACTION_TAKEN', 'NOT_PAID'), resolved_by LIKE 'Branch %' FROM workflows "
+                             "WHERE CUSTOMER_NO = ? AND due_date = ?", (r["CUSTOMER_NO"], r["next_due"])).fetchone())
+           == ("branch", 1, 1) for r in called)                                             # transferred -> the branch, in Appian -> result
 _rows = con.execute("SELECT a.status, a.next_step, w.task_ref FROM action_log a JOIN workflows w ON w.call_ref = a.ref AND w.CUSTOMER_NO = a.CUSTOMER_NO "
                     "WHERE a.channel = 'call' AND a.outcome = 'transferred' AND a.due_date = '2026-01-31'").fetchall()
 assert _rows and all(st == "Sent to branch" and ref in nxt and "in Appian; resolve by" in nxt for st, nxt, ref in _rows), [tuple(x) for x in _rows[:2]]
@@ -1210,7 +1212,7 @@ assert app_mod.run_workflow(connect(), _d(2026, 12, 11))["awn"] == "not a workin
 _hol = {_d(2026, 12, 14)}                                                                          # windows chain over a holiday
 assert W.due_window(_d(2026, 12, 10), _hol)[1] == W.due_window(_d(2026, 12, 13), _hol)[0] and W.due_window(_d(2026, 12, 13), _hol)[1] == W.due_window(_d(2026, 12, 15), _hol)[0]
 
-# 40. Appian not connected yet: Nabd gives the branch answer after 1 working day; results feed the analytics as
+# 40. Appian not connected yet: every branch task gets the branch's answer as soon as it opens; results feed the analytics as
 #     whole percentages that add up to 100 and match on the Dashboard card, Insights and the Appian branch tasks tab.
 for i in range(400):                                                                      # only valid, seeded outcomes
     fake = {"CUSTOMER_NO": f"D{i}", "due_date": "2026-12-15"}
@@ -1224,11 +1226,9 @@ opened = [W.on_call(wcon, wf_new(f"B{i}", "2026-12-20"), "transferred", today=_d
 assert {w["sla_deadline"] for w in opened} == {"2026-12-14"}                              # Thu + 2 working days = Mon
 _real_mode = W.mode
 W.mode = lambda name: "live"                                                              # Appian live: the branch answers there
-assert W.demo_branch_resolution(opened[0]) is None and W.demo_resolve(wcon, _d(2026, 12, 13), NOHOL) == {}
+assert W.demo_branch_resolution(opened[0]) is None and W.demo_resolve(wcon) == {}
 W.mode = _real_mode
-assert W.demo_resolve(wcon, _d(2026, 12, 10), NOHOL) == {}                                # opened today: not yet
-assert W.demo_resolve(wcon, _d(2026, 12, 11), NOHOL) == {}                                # Friday is not a working day
-got = W.demo_resolve(wcon, _d(2026, 12, 13), NOHOL)                                       # Sunday: 1 working day old
+got = W.demo_resolve(wcon)                                                                # opened today: answered now
 assert sum(got.values()) == 60 and set(got) <= {"PAID", "NOT_PAID", *W.ACTIONS} and "PAID" in got and "NOT_PAID" in got, got
 rows = wcon.execute("SELECT * FROM workflows").fetchall()
 assert all(r["state"] in W.TERMINAL and r["resolved_by"] == "Branch 101" and r["closed_at"] for r in rows)
@@ -1236,10 +1236,10 @@ assert all((r["action_type"] == "GRACE_PERIOD") == (r["grace_days"] is not None)
 assert all(1 <= r["grace_days"] <= 15 for r in rows if r["grace_days"] is not None)
 assert all(r["sla_breached"] == 0 for r in rows)                                         # answered inside the 2-day SLA
 before = [tuple(r) for r in rows]
-assert W.demo_resolve(wcon, _d(2026, 12, 14), NOHOL) == {}                                # idempotent: never resolved twice
+assert W.demo_resolve(wcon) == {}                                                        # idempotent: never resolved twice
 assert [tuple(r) for r in wcon.execute("SELECT * FROM workflows").fetchall()] == before
 _late = W.on_call(wcon, wf_new("B99", "2026-12-21"), "transferred", today=_d(2026, 12, 10))
-assert W.sla_monitor(wcon, _d(2026, 12, 15)) == 1 and sum(W.demo_resolve(wcon, _d(2026, 12, 15), NOHOL).values()) == 1   # missed run: overdue, then answered
+assert W.sla_monitor(wcon, _d(2026, 12, 15)) == 1 and sum(W.demo_resolve(wcon).values()) == 1   # missed run: overdue, then answered
 W.on_call(wcon, wf_new("B98", "2026-12-21"), "no_answer", send_sms=lambda: "S")         # other channels: SMS, promise
 _pay["B98"] = True; W.evaluate_due(wcon, _d(2026, 12, 21))
 wcon.commit()

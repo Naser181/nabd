@@ -366,8 +366,8 @@ AR.update({
     "Awn call started": "بدأ اتصال عون", "Waiting for the due date": "بانتظار تاريخ الاستحقاق", "Open branch task": "مهمة فرع مفتوحة",
     "Reschedule": "إعادة جدولة", "Change Due Date": "تغيير تاريخ الاستحقاق", "Postpone": "تأجيل", "Grace Period": "فترة سماح",
     "Branch deadline": "مهلة الفرع", "Started": "البدء",
-    "Nabd gives the branch answer once a task is 1 working day old; team leads and credit risk can also close a task here.":
-        "يعطي نبض ردّ الفرع بعد مرور يوم عمل واحد على المهمة؛ ويمكن لقادة الفرق وإدارة مخاطر الائتمان إغلاق المهمة هنا أيضًا.",
+    "Nabd records the branch answer for every task as soon as it opens; team leads and credit risk can also close a task here.":
+        "يسجّل نبض ردّ الفرع لكل مهمة فور فتحها؛ ويمكن لقادة الفرق وإدارة مخاطر الائتمان إغلاق المهمة هنا أيضًا.",
     "Every closed branch task, all branches: the same numbers as Insights and the Dashboard":
         "كل مهام الفروع المغلقة في جميع الفروع: الأرقام نفسها في التحليلات ولوحة المعلومات",
     "Branch results": "نتائج الفروع", "at the branch": "في الفرع", "Action taken by type": "الإجراءات المتخذة حسب النوع",

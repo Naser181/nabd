@@ -510,6 +510,8 @@ def run_awn(con, window="tomorrow", today=None):
                         solution=str(e)[:300])
             bump("failed")
         con.commit()
+    if counts.get("branch_task"):  # Appian not connected yet: the branch's answer for the tasks just opened
+        counts["branch_resolved"] = sum(workflow.demo_resolve(con).values())
     audit(con, "Awn run", f"{window}: {json.dumps(counts)}", user_id=aid)
     con.commit()
     return counts
@@ -1766,6 +1768,7 @@ def api_awn_outcome(ref):
         return awn.send_sms({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
                              "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": show_date(wf["due_date"])})["ref"]
     result = _api_apply(workflow.on_call, workflow.get(con, wf["id"]), outcome, send_sms=sms)
+    workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
     audit(con, "workflow: Awn outcome", f"{wf['CUSTOMER_NO']}: {outcome}")
     con.commit()
     return result
@@ -1798,7 +1801,7 @@ def api_analytics():
 @login_required("lead", "risk")
 def workflow_resolve(wid):
     """While Appian is not connected, a team lead or credit risk can close a branch task here (the daily job also gives a
-    demo branch answer once a task is 1 working day old: workflow.demo_resolve)."""
+    branch answer as soon as a task opens: workflow.demo_resolve)."""
     if workflow.mode("appian") == "live":
         abort(403, "Branch tasks are resolved in Appian.")
     con = db()
@@ -1822,8 +1825,8 @@ def run_workflow(con, today=None):
     moved = handoffs_to_branch(con, today)
     no_answer = no_answers_to_due_check(con)
     overdue = workflow.sla_monitor(con, today)
-    # Appian not connected yet: Nabd answers for the branch once a task is 1 working day old (workflow.demo_resolve).
-    branch = workflow.demo_resolve(con, today)
+    # Appian not connected yet: every branch task gets the branch's answer (workflow.demo_resolve).
+    branch = workflow.demo_resolve(con)
     settled = workflow.evaluate_due(con, today)
     con.commit()
     # No calls on a weekend or holiday. Nothing is missed: each working day's window starts where the last one ended.
