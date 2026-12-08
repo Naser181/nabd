@@ -124,6 +124,35 @@
 </section>
 {% endif %}
 
+{% set o = wfa.overall %}
+<section class="card chart-card wf-card" aria-labelledby="wfr-title">
+  <h2 id="wfr-title" tabindex="0" data-tip="{{ t('Every installment Awn called about, once it has a result: paid, action taken by the branch, or not paid. Same numbers as Insights, all branches.') }}">{{ t('Early-warning results') }}</h2>
+  <p class="small muted">{{ t('What happened after Awn called: paid, an action agreed at the branch, or not paid. These results feed the Nabd risk analysis.') }}{% if keep %} {{ t('Not filtered') }}: {{ t('all branches') }}.{% endif %}</p>
+  {% if o %}
+  <div class="wf-top">
+    <div class="wf-hero" tabindex="0" data-tip="{{ t('Commitment = (paid + action taken) ÷ all results') }}: {{ '{:,}'.format(o.PAID + o.ACTION_TAKEN) }} {{ t('of') }} {{ '{:,}'.format(o.total) }}">
+      <b>{{ o.pct.commitment }}%</b><span>{{ t('payment commitment') }}</span><small>{{ '{:,}'.format(o.total) }} {{ t('results') }}</small></div>
+    <div class="wf-main">
+      {{ wf_stack(o) }}
+      <ul class="legend wf-legend">{% for cls, label, k in (('paid', 'Paid', 'PAID'), ('action', 'Action taken', 'ACTION_TAKEN'), ('notpaid', 'Not paid', 'NOT_PAID')) %}
+        <li><i class="wf-key wf-k-{{ cls }}" aria-hidden="true"></i>{{ t(label) }} <b>{{ '{:,}'.format(o[k]) }}</b>{% if o.pct[k] < 15 %} <span class="muted">· {{ o.pct[k] }}%</span>{% endif %}</li>{% endfor %}</ul>
+      {% if wfa.actions %}<ul class="wf-chips" aria-label="{{ t('Action taken by type') }}">{% for k, a in wfa.actions.items() %}
+        <li tabindex="0" data-tip="{{ t(k|replace('_', ' ')|title) }}: {{ '{:,}'.format(a.n) }} {{ t('of') }} {{ '{:,}'.format(o.ACTION_TAKEN) }} {{ t('actions taken') }}{% if a.avg_grace %} · {{ t('average') }} {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}{% endif %}"><i class="wf-key wf-k-action" aria-hidden="true"></i>{{ t(k|replace('_', ' ')|title) }} <b>{{ '{:,}'.format(a.n) }}</b>{% if a.avg_grace %} <span class="muted">· {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    </div>
+  </div>
+  <h3>{{ t('By channel') }}</h3>
+  <div class="wf-rows">{% for label, g in wfa.channels %}
+    <div class="wf-row"><span class="wf-ch">{{ t(label) }}</span>
+      {% if g %}{{ wf_stack(g, True) }}<span class="wf-n">{{ '{:,}'.format(g.total) }}</span><b class="wf-c" data-tip="{{ t('Commitment (paid + action taken)') }}" tabindex="0">{{ g.pct.commitment }}%</b>
+      {% else %}<span class="wf-none muted small">{{ t('No results yet') }}</span><span></span><span></span>{% endif %}</div>{% endfor %}
+  </div>
+  {% set rows = [] %}{% for label, g in wfa.channels if g %}{% set _ = rows.append([label, '{:,}'.format(g.total), g.pct.PAID ~ '%', g.pct.ACTION_TAKEN ~ '%', g.pct.NOT_PAID ~ '%', g.pct.commitment ~ '%']) %}{% endfor %}
+  {% set _ = rows.append(['All channels', '{:,}'.format(o.total), o.pct.PAID ~ '%', o.pct.ACTION_TAKEN ~ '%', o.pct.NOT_PAID ~ '%', o.pct.commitment ~ '%']) %}
+  {{ table_view(t('Early-warning results'), ['Channel', 'Results', 'Paid', 'Action taken', 'Not paid', 'Commitment'], rows) }}
+  <p class="small"><a href="{{ url_for('insights_page') }}#nabd-results">{{ t('By branch_code on Insights') }} {{ arrow }}</a> · <a href="{{ url_for('followups_page', tab='branch') }}">{{ t('Appian branch tasks') }} {{ arrow }}</a></p>
+  {% else %}<p class="muted">{{ t('No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.') }}</p>{% endif %}
+</section>
+
 <div class="grid">
   <section class="card chart-card measure" aria-labelledby="br-title">
     <div class="card-head"><h2 id="br-title">{{ t('Where the risk is: branches') }}</h2>{{ measure_toggle('br', t('Rank branches by alerted clients or by the JOD they owe')) }}</div>
@@ -160,34 +189,6 @@
   </div>
   {{ table_view(t('Outcome of alerts'), ['Group', 'Clients', 'Share of alerts'], bi.tables.outcome) }}
   {% else %}<p class="muted">{{ t('No alerts.') }}</p>{% endif %}
-</section>
-{% set o = wfa.overall %}
-<section class="card chart-card wf-card" aria-labelledby="wfr-title">
-  <h2 id="wfr-title" tabindex="0" data-tip="{{ t('Every installment Awn called about, once it has a result: paid, action taken by the branch, or not paid. Same numbers as Insights, all branches.') }}">{{ t('Early-warning results') }}</h2>
-  <p class="small muted">{{ t('What happened after Awn called: paid, an action agreed at the branch, or not paid. These results feed the Nabd risk analysis.') }}{% if keep %} {{ t('Not filtered') }}: {{ t('all branches') }}.{% endif %}</p>
-  {% if o %}
-  <div class="wf-top">
-    <div class="wf-hero" tabindex="0" data-tip="{{ t('Commitment = (paid + action taken) ÷ all results') }}: {{ '{:,}'.format(o.PAID + o.ACTION_TAKEN) }} {{ t('of') }} {{ '{:,}'.format(o.total) }}">
-      <b>{{ o.pct.commitment }}%</b><span>{{ t('payment commitment') }}</span><small>{{ '{:,}'.format(o.total) }} {{ t('results') }}</small></div>
-    <div class="wf-main">
-      {{ wf_stack(o) }}
-      <ul class="legend wf-legend">{% for cls, label, k in (('paid', 'Paid', 'PAID'), ('action', 'Action taken', 'ACTION_TAKEN'), ('notpaid', 'Not paid', 'NOT_PAID')) %}
-        <li><i class="wf-key wf-k-{{ cls }}" aria-hidden="true"></i>{{ t(label) }} <b>{{ '{:,}'.format(o[k]) }}</b>{% if o.pct[k] < 15 %} <span class="muted">· {{ o.pct[k] }}%</span>{% endif %}</li>{% endfor %}</ul>
-      {% if wfa.actions %}<ul class="wf-chips" aria-label="{{ t('Action taken by type') }}">{% for k, a in wfa.actions.items() %}
-        <li tabindex="0" data-tip="{{ t(k|replace('_', ' ')|title) }}: {{ '{:,}'.format(a.n) }} {{ t('of') }} {{ '{:,}'.format(o.ACTION_TAKEN) }} {{ t('actions taken') }}{% if a.avg_grace %} · {{ t('average') }} {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}{% endif %}"><i class="wf-key wf-k-action" aria-hidden="true"></i>{{ t(k|replace('_', ' ')|title) }} <b>{{ '{:,}'.format(a.n) }}</b>{% if a.avg_grace %} <span class="muted">· {{ '%.1f'|format(a.avg_grace) }} {{ t('days') }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
-    </div>
-  </div>
-  <h3>{{ t('By channel') }}</h3>
-  <div class="wf-rows">{% for label, g in wfa.channels %}
-    <div class="wf-row"><span class="wf-ch">{{ t(label) }}</span>
-      {% if g %}{{ wf_stack(g, True) }}<span class="wf-n">{{ '{:,}'.format(g.total) }}</span><b class="wf-c" data-tip="{{ t('Commitment (paid + action taken)') }}" tabindex="0">{{ g.pct.commitment }}%</b>
-      {% else %}<span class="wf-none muted small">{{ t('No results yet') }}</span><span></span><span></span>{% endif %}</div>{% endfor %}
-  </div>
-  {% set rows = [] %}{% for label, g in wfa.channels if g %}{% set _ = rows.append([label, '{:,}'.format(g.total), g.pct.PAID ~ '%', g.pct.ACTION_TAKEN ~ '%', g.pct.NOT_PAID ~ '%', g.pct.commitment ~ '%']) %}{% endfor %}
-  {% set _ = rows.append(['All channels', '{:,}'.format(o.total), o.pct.PAID ~ '%', o.pct.ACTION_TAKEN ~ '%', o.pct.NOT_PAID ~ '%', o.pct.commitment ~ '%']) %}
-  {{ table_view(t('Early-warning results'), ['Channel', 'Results', 'Paid', 'Action taken', 'Not paid', 'Commitment'], rows) }}
-  <p class="small"><a href="{{ url_for('insights_page') }}#nabd-results">{{ t('By branch_code on Insights') }} {{ arrow }}</a> · <a href="{{ url_for('followups_page', tab='branch') }}">{{ t('Appian branch tasks') }} {{ arrow }}</a></p>
-  {% else %}<p class="muted">{{ t('No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.') }}</p>{% endif %}
 </section>
 {% include "_roi.html" %}
 
