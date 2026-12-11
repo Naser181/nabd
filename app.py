@@ -1580,7 +1580,8 @@ def run_retail(con, path, user_id=0, say=click.echo):
     collectors = [r[0] for r in con.execute("SELECT id FROM users WHERE role = 'collector' AND username != 'awn' ORDER BY id")]
     say("Updating clients and facilities…")
     retail.load_into_nabd(con, collectors)
-    fill_demo_phones(con)  # the sheet has no mobile numbers: stable 070 demo numbers until the core system's feed
+    fill_demo_phones(con)  # clients without a valid MOBILE_NO in the sheet: stable 070 test numbers, never dialled live
+    real_mobiles = con.execute("SELECT COUNT(*) FROM customers WHERE mobile_demo = 0 AND COALESCE(mobile, '') != ''").fetchone()[0]
     say("Training the early-warning model…")
     ew = retail.train_early_warning(con, MODEL_PATH)
     say("Scoring every client…")
@@ -1588,6 +1589,7 @@ def run_retail(con, path, user_id=0, say=click.echo):
     say(f"Early-warning model on the portfolio: AUC {ew['deployed_oot']['auc']:.3f} on held-out clients "
         f"(benchmark {ew['candidates'][next(k for k in ew['candidates'] if k.startswith('Benchmark'))]['auc']:.3f}).")
     audit(con, "import retail data", f"{n:,} rows, report {', '.join(dates)}{' (replaced sample data)' if demo else ''}; "
+          f"{real_mobiles:,} clients with a real mobile; "
           f"new-client model AUC {meta['test']['auc']:.3f} on {meta['test_year']} starts", user_id=user_id)
     con.commit()
     return n, dates, meta, new, total

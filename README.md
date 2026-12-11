@@ -186,7 +186,7 @@ Connect Awn in **Settings → Awn connection** (credit risk only): API address +
 
 ## Retail DATA sheet and New clients (`retail.py`, leads and credit risk)
 
-`flask --app app import-retail "Retail DATA.csv"` loads the bank's sheet **as it is**: the table `retail_accounts` has the sheet's 54 columns with the same names and values (CUSTOMER_NO is the customer ID). Re-importing the same REPORT_DATE replaces rows, and a new REPORT_DATE is added, so monthly extracts build a history. The command then retrains and scores.
+`flask --app app import-retail "Retail DATA.csv"` loads the bank's sheet **as it is**: the table `retail_accounts` has the sheet's 54 columns with the same names and values (CUSTOMER_NO is the customer ID). Re-importing the same REPORT_DATE replaces rows, and a new REPORT_DATE is added, so monthly extracts build a history. An optional 55th column, `MOBILE_NO`, carries the client's mobile from core banking: a valid Jordanian mobile (077/078/079, in any usual form such as `0791234567` or `+962 79 123 4567`) becomes the number Awn calls and messages, stored as `+9627XXXXXXXX`; an empty or invalid one keeps the 070 test number, which Awn never dials live. The command then retrains and scores.
 
 - **Dates:** the sheet writes m/d/yyyy. Where Excel turned a date into a serial number it read it as d/m, so Nabd swaps day and month back. Every serial in the sheet has day ≤ 12, and every text date has day > 12.
 - **Who the model learns from:** financed clients (not overdrawn current accounts) who started 12–48 months before the report date.

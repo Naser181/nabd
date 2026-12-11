@@ -427,10 +427,17 @@ with open(path, "w", newline="", encoding="utf-8") as f:
             "AMOUNT_DISBURSED_LCY": str(rnd.randint(1000, 30000)), "DEBIT_INTEREST_RATE": "8.5",
             "JOD": str(-rnd.randint(500, 20000)), "CIF_STATUS": "NORM", "CUSTOMER_NAME1": f"Test Client {i}",
             "RM_DESC": "TESTRM", "BRANCH_NAME": "Test Branch",
+            "MOBILE_NO": {1: "079 123 4567", 2: "+962-78-765-4321", 3: "06 555 1234"}.get(i, ""),
             "OVERDUE_PRINCIPAL_LCY": "120" if i % 50 == 0 else "",
             "NUMBER_OF_DUEDAY": str(45 if rnd.random() < tenor / 400 else 12 if rnd.random() < tenor / 600 + 0.03 else 0)})
 out = runner.invoke(args=["import-retail", path])
 assert out.exit_code == 0 and "Imported 3,000 rows" in out.output, out.output
+# MOBILE_NO: a valid Jordanian mobile becomes the client's real number; a landline or empty keeps a 070 test number.
+assert [retail.jordan_mobile(v) for v in ("0791234567", "791234567", "00962 77 123 4567", "+962791234567", "0612345678", "07912345", "")]     == ["+962791234567", "+962791234567", "+962771234567", "+962791234567", None, None, None]
+_mob = dict((c, (m, d)) for c, m, d in con.execute("SELECT CUSTOMER_NO, mobile, mobile_demo FROM customers "
+                                                   "WHERE CUSTOMER_NO IN ('100000001', '100000002', '100000003', '100000004')"))
+assert _mob["100000001"] == ("+962791234567", 0) and _mob["100000002"] == ("+962787654321", 0), _mob
+assert all(_mob[c][1] == 1 and _mob[c][0].startswith("070") for c in ("100000003", "100000004") if c in _mob), _mob
 assert con.execute('SELECT COUNT(*) FROM retail_accounts WHERE "CUSTOMER_NO" = ?', ("100000005",)).fetchone()[0] == 1
 assert con.execute("SELECT COUNT(*) FROM retail_scores WHERE is_new = 1").fetchone()[0] > 0
 assert not con.execute('SELECT 1 FROM retail_scores s JOIN retail_accounts a USING ("REPORT_DATE", "ACCOUNT") '
@@ -453,7 +460,7 @@ assert col.get("/new-clients").status_code == 403 and col.get(f"/retail/{cno}").
 assert con.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 3000
 assert con.execute("SELECT COUNT(*) FROM customer_month").fetchone()[0] == 0          # no invented behaviour
 demo_n = con.execute("SELECT COUNT(*) FROM customers WHERE mobile_demo = 1 AND mobile LIKE '070%' AND length(mobile) = 10")
-assert demo_n.fetchone()[0] == 3000                                                       # no mobile in the sheet: 070 demo numbers
+assert demo_n.fetchone()[0] == 2998                                                       # no valid MOBILE_NO: 070 test numbers
 assert con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 3000
 row = con.execute("SELECT * FROM products WHERE ACCOUNT = 'A000050'").fetchone()
 assert row["OVERDUE_PRINCIPAL_LCY"] == 120 and retail.parse_date(row["START_DATE"]), dict(row)

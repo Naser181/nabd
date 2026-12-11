@@ -41,7 +41,8 @@ COLUMNS = [  # the sheet's header, in its order
     "ISIC_ECONOMIC_SECTOR_DESC", "NUMBER_OF_DUEDAY", "ACY", "AVG_ACY_YTD", "AVG_ACY_MTD", "AVG_ACY_STD", "AVG_LCY_YTD",
     "AVG_LCY_MTD", "AVG_LCY_STD", "TOTAL", "RM_SEGMENT", "SUB_TYPE", "BRANCH_NAME", "CUSTOMER_DORMANT", "ACC_STATUS",
     "CORPORATE_GENDER", "AMOUNT_DISBURSED", "AMOUNT_DISBURSED_LCY", "BULLETIN_RATE_RETAIL", "IBNY_ACC", "IBNY_ACC_RATE",
-    "SYNC_SID", "AVG_ACY_YTD_PREV_MONTH", "AVG_ACY_MTD_PREV_MONTH", "AVG_LCY_YTD_PREV_MONTH", "AVG_LCY_MTD_PREV_MONTH"]
+    "SYNC_SID", "AVG_ACY_YTD_PREV_MONTH", "AVG_ACY_MTD_PREV_MONTH", "AVG_LCY_YTD_PREV_MONTH", "AVG_LCY_MTD_PREV_MONTH",
+    "MOBILE_NO"]  # added for Awn: the client's mobile from core banking (optional; empty or invalid keeps the 070 test number)
 REQUIRED = ["REPORT_DATE", "ACCOUNT", "CUSTOMER_NO", "SUB_TYPE", "START_DATE", "NUMBER_OF_DUEDAY"]
 CATS = ["SUB_TYPE", "GL", "ACCOUNT_CLASS", "BRANCH_CODE", "ECONOMIC_SECTOR", "COMMERCIAL_SECTOR", "CCY", "RESIDENT"]
 NUMS = ["AMOUNT_DISBURSED_LCY", "DEBIT_INTEREST_RATE", "TENOR_MONTHS"]
@@ -67,6 +68,21 @@ def ensure_tables(con):
             is_new INTEGER, late INTEGER, probability REAL, band TEXT, scored_at TEXT,
             PRIMARY KEY ("REPORT_DATE", "ACCOUNT"));
         CREATE INDEX IF NOT EXISTS retail_scores_customer ON retail_scores ("CUSTOMER_NO");""")
+    have = {r[1] for r in con.execute("PRAGMA table_info(retail_accounts)")}
+    for c in COLUMNS:  # columns added to the sheet later (MOBILE_NO): existing data keeps them empty
+        if c not in have:
+            con.execute(f'ALTER TABLE retail_accounts ADD COLUMN "{c}" TEXT')
+
+
+def jordan_mobile(v):
+    """A Jordanian mobile in any usual form (0791234567, 791234567, +962 79 123 4567, 00962-79-...) -> '+9627XXXXXXXX';
+    anything else (landlines, other countries, too short or long) -> None."""
+    d = "".join(ch for ch in (v or "") if ch.isdigit())
+    for prefix in ("00962", "962", "0"):
+        if d.startswith(prefix) and len(d) - len(prefix) == 9:
+            d = d[len(prefix):]
+            break
+    return "+962" + d if len(d) == 9 and d[:2] in ("77", "78", "79") else None
 
 
 def import_csv(con, path):
@@ -582,12 +598,16 @@ def load_into_nabd(con, collectors):
     """Make the latest sheet Nabd's customers and facilities, with the sheet's own fields and values (safe to rerun
     every month: existing clients are updated in place).
 
-    Fields the sheet does not hold (mobile, installment, due day, salary, monthly behaviour) stay empty: nothing
-    is invented for a real client. Customers go to collectors by BRANCH_CODE so a branch has one owner.
+    Fields the sheet does not hold (installment, due day, salary, monthly behaviour) stay empty: nothing is invented
+    for a real client. MOBILE_NO, when valid, becomes the client's real mobile (mobile_demo = 0); empty or invalid
+    keeps the mobile Nabd already has. Customers go to collectors by BRANCH_CODE so a branch has one owner.
     """
     report = latest_report(con)
-    cust, prods = {}, []
+    cust, prods, mobiles = {}, [], {}
     for r in con.execute('SELECT * FROM retail_accounts WHERE "REPORT_DATE" = ?', (report,)):
+        m = jordan_mobile(r["MOBILE_NO"])
+        if m:
+            mobiles.setdefault(r["CUSTOMER_NO"], m)
         code = r["BRANCH_CODE"] or "0"
         cust.setdefault(r["CUSTOMER_NO"], (
             r["CUSTOMER_NO"], r["RM_SEGMENT"] or "Retail", r["ECONOMIC_SECTOR"], r["ECONOMIC_SECTOR_DESC"],
@@ -609,6 +629,7 @@ def load_into_nabd(con, collectors):
                     "RESIDENT=excluded.RESIDENT, RM_DESC=excluded.RM_DESC, BRANCH_CODE=excluded.BRANCH_CODE, "
                     "BRANCH_NAME=excluded.BRANCH_NAME, CIF_STATUS=excluded.CIF_STATUS, "
                     "CUSTOMER_DORMANT=excluded.CUSTOMER_DORMANT", cust.values())
+    con.executemany("UPDATE customers SET mobile = ?, mobile_demo = 0 WHERE CUSTOMER_NO = ?", [(m, c) for c, m in mobiles.items()])
     con.execute("DELETE FROM products")  # facilities are as of the latest REPORT_DATE only
     con.executemany("INSERT INTO products (CUSTOMER_NO, ACCOUNT, SUB_TYPE, GL_DESC, CCY, JOD, AMOUNT_DISBURSED_LCY, "
                     "DEBIT_INTEREST_RATE, START_DATE, MATURITY_DATE, ACC_STATUS, NUMBER_OF_DUEDAY, OVERDUE_PRINCIPAL_LCY, "
