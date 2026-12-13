@@ -17,6 +17,29 @@
   <p class="muted">Placeholders until the model build fits them on bank data. {% if user.role == 'risk' %}Changes are logged in the audit log and apply after re-scoring.{% else %}Only the credit risk team can change these.{% endif %}</p>
 </div>
 
+<section class="card kill-card" id="kill" aria-labelledby="kill-title">
+  <div class="jev-head">
+    <h2 id="kill-title">{{ t('Kill switch') }}</h2>
+    {% if model_off %}<span class="status v-disagree" role="status">{{ t('Model OFF') }}</span>
+    {% else %}<span class="status v-agree" role="status">{{ t('Model ON') }}</span>{% endif %}
+  </div>
+  <p class="small muted">{{ t('Off stops the model at once: no scoring, retraining, Retail DATA import, Awn calls, WhatsApp reminders, daily workflow or Jev requests start, from the app or the scheduled tasks. Scores already made stay visible; results Awn and Appian send back are still recorded. On resumes normal operation.') }}</p>
+  {% if user.role == 'risk' %}
+  <form method="post" action="{{ url_for('kill_switch') }}" data-confirm="{{ t('Turn the model back on? Scoring, Awn and Jev will run again.') if model_off else t('Turn the model off? No predictions or automated actions will run until it is turned back on.') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="model_on" value="{{ 1 if model_off else 0 }}">
+    <p class="small">{{ t('Dual control: two people approve every change, you and a second Credit Risk user or Team Lead.') }}</p>
+    <label>{{ t('Your password, to confirm it is you') }}
+      <input type="password" name="password" autocomplete="current-password" required></label>
+    <label>{{ t('Second approver: username') }}
+      <input type="text" name="approver" autocomplete="off" required></label>
+    <label>{{ t('Second approver: password') }}
+      <input type="password" name="approver_password" autocomplete="off" required></label>
+    <button class="{{ '' if model_off else 'secondary' }}">{{ t('Turn the model on') if model_off else t('Turn the model off') }}</button>
+  </form>
+  {% else %}<p class="small">{{ t('Only the credit risk team can change it.') }}</p>{% endif %}
+</section>
+
 <section class="card import-card" id="import" aria-labelledby="import-title">
   <div class="jev-head">
     <h2 id="import-title" tabindex="0" data-tip="{{ t("The Retail DATA sheet builds Nabd's history: risk moves, real outcomes and better models") }}">{{ t('Retail DATA: daily load') }}</h2>

@@ -6,7 +6,6 @@ neutral grey for references, thin marks with 4px rounded data-ends, hairline gri
 a hover/focus tooltip on every mark, and a table view for every chart.
 """
 import json
-import math
 from datetime import date, timedelta
 
 import retail
@@ -62,9 +61,9 @@ def line_chart(points, fmt, label_last=True):
             "end": {"x": xs[-1], "y": ys[-1], "value": fmt(points[-1][1])} if label_last else None}
 
 
-def hbars(items, fmt, width=640, bar=18, gap=14, label_w=190):
-    """items: [(label, value)] sorted. Ranked horizontal bars, value at the tip."""
-    vmax = max([v for _, v in items] + [1])
+def hbars(items, fmt, width=640, bar=18, gap=14, label_w=190, vmax=None):
+    """items: [(label, value)] sorted. Ranked horizontal bars, value at the tip; vmax fixes the scale (100 for percentages)."""
+    vmax = vmax or max([v for _, v in items] + [1])
     x0, x1max = label_w, width - 70
     rows = []
     for i, (lab, v) in enumerate(items):
@@ -320,18 +319,6 @@ def _compact(v):
     return f"{v / 1e6:.1f}M" if abs(v) >= 1e6 else f"{v / 1e3:.1f}K" if abs(v) >= 1e4 else f"{v:,.0f}"
 
 
-def _change(now, prev, up_good, fmt):
-    """A KPI's change vs the previous sheet: arrow, amount and a word, so colour is never the only cue."""
-    if now is None or prev is None:
-        return None
-    d = now - prev
-    if abs(d) < 1e-9:
-        return {"arrow": "■", "dir": "same", "text": "", "cls": "d-flat", "word": "no change"}
-    good = (d > 0) == up_good
-    return {"arrow": "▲" if d > 0 else "▼", "dir": "up" if d > 0 else "down", "text": fmt(abs(d)),
-            "cls": "d-good" if good else "d-bad", "word": "better" if good else "worse"}
-
-
 def _sql_num(col):
     """A Retail DATA text column as a number, as retail.num reads it (thousands commas dropped, empty = 0)."""
     return f"CAST(REPLACE(COALESCE(r.\"{col}\", ''), ',', '') AS REAL)"
@@ -385,6 +372,48 @@ def _bars(items, value, fmt, tip, label_w=200):
     return c
 
 
+CX_DAYS, CX_MAX_TOUCHES = 30, 3
+CX_GOOD_AWN = ("paid", "promise_to_pay", "plan_agreed")                       # Awn call outcomes (action_log)
+CX_GOOD = ("Paid - resolved", "Reached - plan agreed", "Reached - will pay on time")  # collectors' outcomes (contacts)
+
+
+def cx_index(con, where="", args=(), today=None):
+    """Customer Experience Index, 0-100: a service-quality score from what Nabd records (no client survey yet).
+    The average of four shares over the last CX_DAYS days, leaving out any part with no data:
+      Reached            clients reached ÷ contact attempts (Awn calls + collectors' contacts; WhatsApp is not a call)
+      Good outcome       reached contacts ending paid, plan agreed or will pay on time ÷ reached contacts
+      Served on time     branch tasks closed within the 2-working-day deadline ÷ branch tasks closed
+      Not over-contacted clients touched at most CX_MAX_TOUCHES times (calls, WhatsApp, collectors) ÷ clients touched
+    Awn's calls are counted from action_log only: Awn also logs each one in contacts, so contacts by the 'awn' user are skipped.
+    where/args: the customers filter (alias c)."""
+    since = ((today or date.today()) - timedelta(days=CX_DAYS)).isoformat()
+    join = "JOIN customers c ON c.CUSTOMER_NO = x.CUSTOMER_NO"
+    human = "x.user_id NOT IN (SELECT id FROM users WHERE username = 'awn')"
+    calls = con.execute(f"SELECT COUNT(*), SUM(x.status NOT IN ('No answer', 'Failed')), SUM(x.outcome IN {CX_GOOD_AWN}) "
+                        f"FROM action_log x {join} WHERE x.channel = 'call' AND x.at >= ?{where}", (since, *args)).fetchone()
+    talks = con.execute(f"SELECT COUNT(*), SUM(x.outcome NOT IN ('No answer', 'Wrong number')), "
+                        f"SUM(x.outcome IN {CX_GOOD} OR x.plan_agreed = 1) "
+                        f"FROM contacts x {join} WHERE {human} AND x.at >= ?{where}", (since, *args)).fetchone()
+    tried, reached, good = (sum(v or 0 for v in col) for col in zip(calls, talks))
+    branch = con.execute(f"SELECT COUNT(*), SUM(x.sla_breached = 0) FROM workflows x {join} WHERE x.channel = 'branch' "
+                         f"AND x.closed_at >= ?{where}", (since, *args)).fetchone()
+    touches = con.execute(f"SELECT COUNT(*), SUM(n <= {CX_MAX_TOUCHES}) FROM (SELECT x.CUSTOMER_NO, COUNT(*) AS n FROM ("
+                          f"SELECT CUSTOMER_NO, at FROM action_log UNION ALL SELECT CUSTOMER_NO, at FROM contacts x WHERE {human}"
+                          f") x {join} WHERE x.at >= ?{where} GROUP BY x.CUSTOMER_NO)", (since, *args)).fetchone()
+    parts = [("Reached", reached, tried, "Contact attempts that reached the client: Awn calls and collectors' contacts"),
+             ("Good outcome", good, reached, "Reached contacts that ended paid, with a plan agreed or a promise to pay on time"),
+             ("Served on time", branch[1] or 0, branch[0], "Branch tasks closed within the 2-working-day deadline"),
+             ("Not over-contacted", touches[1] or 0, touches[0],
+              "Clients contacted at most 3 times (calls, WhatsApp and collectors together)")]
+    rows = [{"label": lab, "num": n, "den": d, "pct": 100 * n / d if d else None, "tip": tip} for lab, n, d, tip in parts]
+    have = [r["pct"] for r in rows if r["pct"] is not None]
+    chart = hbars([(r["label"], r["pct"]) for r in rows if r["pct"] is not None], lambda v: f"{v:.0f}%", label_w=170, vmax=100)
+    for r, row in zip(chart["rows"], [r for r in rows if r["pct"] is not None]):
+        r["tip"] = (row["tip"] + ": {n} of {d} ({p})", {"n": _num(row["num"]), "d": _num(row["den"]), "p": f"{row['pct']:.1f}%"})
+    return {"score": round(sum(have) / len(have)) if have else None, "parts": rows, "chart": chart if have else None,
+            "missing": [r["label"] for r in rows if r["pct"] is None], "days": CX_DAYS}
+
+
 def _say(sev, text, **args):
     return {"sev": sev, "text": text, "args": args}
 
@@ -392,24 +421,6 @@ def _say(sev, text, **args):
 def _act(title, why, button, target, **args):
     return {"title": title, "why": why, "button": button, "link": target, "args": args}
 
-
-def pie(slices, r=80):
-    """SVG pie geometry: one path per non-empty slice, clockwise from 12 o'clock; slot = colour step (1..n)."""
-    total = sum(n for _, n in slices)
-    out, a = [], -math.pi / 2
-    for i, (label, n) in enumerate(slices, 1):
-        if not n:
-            continue
-        b = a + 2 * math.pi * n / total
-        if n == total:  # one full slice: a circle (an arc cannot start and end on the same point)
-            d = f"M{r},0 A{r},{r} 0 1,1 {r - 0.01},0 Z"
-        else:
-            x1, y1, x2, y2 = r * math.cos(a), r * math.sin(a), r * math.cos(b), r * math.sin(b)
-            d = f"M0,0 L{x1:.2f},{y1:.2f} A{r},{r} 0 {int(b - a > math.pi)},1 {x2:.2f},{y2:.2f} Z"
-        out.append({"label": label, "n": n, "share": n / total, "slot": i, "d": d})
-        a = b
-    return {"r": r, "total": total, "slices": out, "legend": [(i, label, n, n / total if total else 0)
-                                                              for i, (label, n) in enumerate(slices, 1)]} if total else None
 
 
 def working_days_end(today, days=7):
@@ -486,69 +497,27 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
 
     def share(n):
         return n / len(alerts) if alerts else 0
-    # Outcome pie: every alert in exactly one group, from not contacted to a kept commitment.
-    outcome = [("Not contacted yet", len(alerts) - len(contacted)), ("Contacted, no commitment yet", len(contacted) - len(committed)),
-               ("Promised or plan agreed, not kept yet", len(committed) - len(kept)), ("Kept the promise or plan", len(kept))]
-
-    # Changes vs the previous sheet (None until there is one).
-    exp_prev = alerts_prev = kept_now = kept_prev = None
-    if prev:
-        def prev_exposure(con, where, args):  # last sheet's balance of the clients who were High or Medium on it
-            return con.execute(
-                f'SELECT SUM(ABS({_sql_num("JOD")})) FROM retail_accounts r JOIN scores sc ON sc.CUSTOMER_NO = r."CUSTOMER_NO" '
-                f'JOIN customers c ON c.CUSTOMER_NO = r."CUSTOMER_NO" WHERE r."REPORT_DATE" = ? '
-                f"AND sc.prev_tier IN ('High', 'Medium'){where}", (prev["report"], *args)).fetchone()[0] or 0
-        exp_prev = _history(con, where, args, prev_exposure)
-        alerts_prev = mix_prev.get("High", 0) + mix_prev.get("Medium", 0)
-        iso = [retail.parse_date(x["report"]).isoformat() for x in sheets[-3:]]
-        bounds = ("0000-00-00", *iso) if len(iso) == 2 else tuple(iso)
-
-        def kept_rate(lo, hi):  # promises due between two sheets: kept / (kept + broken)
-            k, b = con.execute("SELECT SUM(f.result = 'kept'), SUM(f.result = 'broken') FROM followups f "
-                               "JOIN customers c ON c.CUSTOMER_NO = f.CUSTOMER_NO WHERE f.kind = 'promise' "
-                               f"AND f.due_date > ? AND f.due_date <= ?{where}", (lo, hi, *args)).fetchone()
-            k, b = k or 0, b or 0
-            return k / (k + b) if k + b else None
-        kept_prev, kept_now = kept_rate(bounds[0], bounds[1]), kept_rate(bounds[1], bounds[2])
 
     def link(endpoint, **kw):
         return endpoint, {**keep, **kw}
-
-    def jodf(v):
-        return f"{_compact(v)} JOD"
-
-    def pts(v):
-        return f"{v * 100:.1f} pts"
     kpis = [
         {"key": "watched", "label": "Clients watched", "value": _num(watched), "unit": "", "accent": "",
          "tip": ("Financed clients up to date on every facility (NUMBER_OF_DUEDAY = 0): Nabd scores each one. Opens every alert level.", {}),
-         "change": _change(watched, prev and prev["watched"], True, _num), "link": link("queue", tiers="all")},
+         "link": link("queue", tiers="all")},
         {"key": "alerts", "label": "High + Medium alerts", "value": _num(len(alerts)), "unit": "", "accent": "high",
-         "tip": ("Clients to contact before their next payment. Change: against the levels on the previous sheet (prev_tier).", {}),
-         "change": _change(len(alerts), alerts_prev, False, _num), "link": link("queue", tiers="call")},
+         "tip": ("Clients to contact before their next payment.", {}), "link": link("queue", tiers="call")},
         {"key": "exposure", "label": "Exposure of alerted clients", "value": _compact(exposure), "unit": "JOD", "accent": "",
          "tip": ("Balance of High and Medium clients, as on the Alerts list (|JOD| on every facility): {jod} JOD. Opens Insights.",
-                 {"jod": _num(exposure)}),
-         "change": _change(exposure, exp_prev, False, jodf), "link": link("insights_page")},
+                 {"jod": _num(exposure)}), "link": link("insights_page")},
         {"key": "unpaid", "label": "Unpaid today", "value": _num(len(unpaid)), "unit": "", "accent": "high",
          "tip": ("Installments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar "
                  "on that day.", {"jod": _num(unpaid_amt)}),
-         "change": _change(len(unpaid), prev and prev["unpaid"], False, _num),
          "link": link("due_calendar", view="day", y=rep.year, m=rep.month, d=rep.day) if rep else link("queue", tiers="call")},
-        {"key": "kept", "label": "Promise-kept rate", "value": f"{fu['kept_rate']:.0%}" if fu["kept_rate"] is not None else "–",
-         "unit": "", "accent": "", "tip": ("Promises closed in the last 90 days that were kept ({k} kept, {b} broken). Change: promises due "
-                                           "since the previous sheet against those due before it. Opens Follow-up.",
-                                           {"k": _num(fu["kept"]), "b": _num(fu["broken"])}),
-         "change": _change(kept_now, kept_prev, True, pts), "link": link("followups_page", tab="closed")},
         {"key": "late", "label": "Moved to collections", "value": _num(late), "unit": "", "accent": "neutral",
          "tip": ("Clients past due on the latest sheet: standard collections handles them. {m} of them were up to date on the "
                  "previous sheet. Opens the calendar month.", {"m": _num(moved)}),
-         "change": _change(late, prev and prev["late"], False, _num),
          "link": link("due_calendar", view="month", y=rep.year, m=rep.month) if rep else link("queue", tiers="all")},
     ]
-    for k in kpis:  # why a KPI shows no change: no previous sheet yet, or nothing to compare in one of the periods
-        k["no_compare"] = None if k["change"] else ("No promises to compare yet" if prev else
-                                                   "First sheet: no comparison yet" if sheets else "No monthly sheet yet: no comparison")
 
     # Charts (dataviz: one hue for magnitude, thin marks, hover + focus tips, a table twin for each).
     by_high = sorted(branches, key=lambda b: (-b["high"], -b["alerts"], b["name"]))
@@ -568,16 +537,11 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
         "branch_j": _bars(top_bj, lambda b: b["exposure"], _compact, btip) if exposure else None,
         "prod_n": _bars(prods, lambda p: p["alerts"], _num, ptip, 170) if prods and alerts else None,
         "prod_j": _bars(prods_j, lambda p: p["exposure"], _compact, ptip, 170) if prods and exposure else None,
-        "pie": pie(outcome),
-        "trend_late": line_chart([(retail.show_date(x["report"]), x["late"] / x["clients"]) for x in sheets], pct) if prev else None,
-        "trend_unpaid": line_chart([(retail.show_date(x["report"]), x["unpaid"] / x["clients"]) for x in sheets], pct) if prev else None,
     }
     tables = {
-        "trend": [(retail.show_date(x["report"]), f"{x['clients']:,}", pct(x["late"] / x["clients"]), pct(x["unpaid"] / x["clients"])) for x in sheets],
         "branches": [(b["name"] or NO_BRANCH, b["name"], f"{b['high']:,}", f"{b['medium']:,}", f"{b['exposure']:,.0f}",
                       f"{b['unpaid']:,}", f"{b['watched']:,}") for b in by_high],
         "products": [(p["name"], f"{p['watched']:,}", f"{p['alerts']:,}", pct(p["rate"]), f"{p['exposure']:,.0f}") for p in prods],
-        "outcome": [(lab, f"{n:,}", pct(share(n))) for lab, n in outcome],
     }
 
     # Key insights: computed sentences, each with a severity (an icon and a word, never colour alone).
@@ -652,6 +616,8 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     return {"head": head, "report": latest["report"] if latest else None, "prev_report": prev["report"] if prev else None,
             "sheets": len(sheets), "kpis": kpis, "notes": notes[:5], "actions": acts[:3], "charts": charts, "tables": tables,
             "watched": watched, "alerts": len(alerts), "unpaid": len(unpaid), "unpaid_amount": unpaid_amt,
-            "exposure": exposure, "late": late, "moved": moved, "outcome": outcome,
+            "exposure": exposure, "late": late, "moved": moved,
             "call_week": len(call_week), "week_end": week_end, "high": len(high),
-            "high_exposure": sum(r["balance"] or 0 for r in high), "par": rate_all}
+            # Clients Flagged: balance of High + Medium clients as a share of the balance of every watched client.
+            "flagged_share": exposure / (sum(r["balance"] or 0 for r in rows) or 1),
+            "cx": cx_index(con, where, args)}

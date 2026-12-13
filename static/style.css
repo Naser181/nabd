@@ -269,6 +269,7 @@ button.link { background: none; color: var(--link); padding: 0; font-weight: 500
 form.inline { display: inline; }
 .flash { padding: var(--s3) var(--s4); margin-bottom: var(--s4); border: 1px solid rgba(70, 185, 185, .35); border-radius: var(--r-sm);
   background: rgba(70, 185, 185, .1); color: var(--teal-300); animation: rise .4s var(--ease) both; }
+.flash.kill-off { color: var(--orange-300); border-color: rgba(250, 100, 40, .55); background: rgba(250, 100, 40, .12); }
 .note { padding: var(--s3) var(--s4); border-left: 3px solid var(--gold); background: rgba(255, 160, 40, .07); border-radius: 0 var(--r-sm) var(--r-sm) 0;
   color: var(--text-soft); font-size: .85rem; margin-bottom: var(--s4); }
 .playbook ol, .playbook ul { padding-left: var(--s5); margin: 0; color: var(--text-soft); }
@@ -307,6 +308,13 @@ details { margin-top: var(--s3); } summary { cursor: pointer; color: var(--link)
 .legend .key { width: 12px; height: 12px; border-radius: 3px; margin-right: 0; }
 svg.chart .connector { stroke: var(--ink-500); stroke-width: 1; }
 svg.chart .hit:hover .wf-bar, svg.chart .hit:focus .wf-bar { filter: brightness(1.2); }
+.roi-note { padding: var(--s2) var(--s3); border-inline-start: 4px solid var(--orange-300); background: var(--surface); border-radius: 8px; }
+.roi-hero { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s5); margin: var(--s4) 0; }
+.roi-big { display: flex; flex-direction: column; margin: 0; }
+.roi-big b { font-size: 3rem; font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+.roi-big span { color: var(--text-muted); }
+.roi-line { flex: 1 1 320px; max-width: 60ch; margin: 0; font-size: 1.05rem; line-height: 1.6; }
+.roi-why { max-width: 80ch; line-height: 1.6; margin-bottom: var(--s4); }
 .roi-method { margin-top: var(--s4); }
 .roi-method ol { margin: var(--s3) 0 0; padding-left: var(--s5); color: var(--text-soft); }
 .roi-method li { margin-bottom: var(--s2); }
@@ -370,6 +378,7 @@ button[disabled] { opacity: .45; cursor: not-allowed; }
 .charts { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
 .chart-card h2 { font-size: 1rem; margin-bottom: var(--s1); }
 .chart-wrap { overflow-x: auto; }
+.cx-card svg.chart { max-width: 640px; }  /* four short bars: keep the text the size of the other charts */
 svg.chart { display: block; width: 100%; min-width: 520px; height: auto; margin-top: var(--s3); overflow: visible; }
 svg.chart .grid-line { stroke: var(--chart-grid); stroke-width: 1; }
 svg.chart .axis { stroke: var(--border-strong); stroke-width: 1; }

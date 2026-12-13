@@ -15,7 +15,8 @@ from datetime import date, datetime, timedelta
 from functools import wraps
 
 import click
-from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import (Flask, Response, abort, flash, g, has_request_context, redirect, render_template, request, session,
+                   url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import calendar
@@ -166,6 +167,24 @@ def load_settings(con):
     return {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM settings")}
 
 
+class ModelOff(click.ClickException):
+    """The kill switch is off. A ClickException, so a CLI/scheduled run exits 1 with the message, never a traceback."""
+
+
+def model_on(con):
+    return bool(load_settings(con).get("model_on", 1))
+
+
+def require_model(con, what, user_id=None):
+    """Backend half of the kill switch: while it is off, refuse to start `what` and record the refusal."""
+    if model_on(con):
+        return
+    audit(con, "kill switch: blocked", what, user_id=user_id if user_id is not None else
+          (g.user["id"] if has_request_context() and g.get("user") else 0))
+    con.commit()
+    raise ModelOff(f"The model is switched off (Settings > Kill switch): {what} did not run.")
+
+
 MIGRATIONS = [  # columns added after a table first shipped: (table, column, definition)
     ("products", "OVERDUE_PRINCIPAL_LCY", "REAL"), ("products", "OVERDUE_INT_COMM_LCY", "REAL"),
     ("scores", "ai_reasons", "TEXT"), ("scores", "report_date", "TEXT"),
@@ -286,6 +305,7 @@ def _score_snapshot(con, bundle):
 
 def run_scoring(con, today=None):
     """Score every customer with the deployed model and store the result. Returns tier counts."""
+    require_model(con, "scoring")
     bundle = ml.load(MODEL_PATH)
     if bundle and bundle.get("kind") == "snapshot":
         return _score_snapshot(con, bundle)
@@ -479,6 +499,7 @@ def run_awn(con, window="tomorrow", today=None):
     """One Awn pass: call the clients due in the window (7 working days ahead on the daily run), send a WhatsApp reminder to
     the ones who do not answer (and to Low-risk clients short of funds, who are not called), hand the rest to their branch
     (Appian). Each call or reminder opens a workflow (workflow.py). Returns counts by action."""
+    require_model(con, f"Awn run ({window})", user_id=awn_user(con))
     s, aid, counts = load_settings(con), awn_user(con), {}
     bump = lambda k: counts.__setitem__(k, counts.get(k, 0) + 1)  # noqa: E731
     for r in awn_candidates(con, s, window, today):
@@ -548,6 +569,7 @@ def run_awn(con, window="tomorrow", today=None):
 
 
 def run_training(con, data_source="synthetic"):
+    require_model(con, "retraining")
     if not con.execute("SELECT 1 FROM customer_month LIMIT 1").fetchone() and retail.latest_report(con):
         meta = retail.train_early_warning(con, MODEL_PATH)  # customers come from the Retail DATA sheet
     else:
@@ -588,6 +610,7 @@ def _ctx():
     u = g.get("user")
     theme = (u["theme"] if u and "theme" in u.keys() and u["theme"] in THEMES else "light")
     return {"csrf": session["csrf"], "user": u, "lang": lang, "theme": theme, "t": lambda s: i18n.t(s, lang),
+            "model_off": bool(u) and not model_on(db()),  # the kill switch banner on every page
             "filt": g.get("filt"), "filter_opts": g.get("filter_opts"),
             "keep": {k: v for k, v in (g.get("filt") or {}).items() if v}}  # branch/rm to carry on links
 
@@ -759,11 +782,14 @@ def dashboard():
 
 
 def _roi_data(con):
-    """Whole portfolio; the control group's measured effect replaces the uplift assumption once it is reliable."""
+    """Whole portfolio. The effect: the control group's once reliable, else the early-warning results, else Settings."""
     s = load_settings(con)
     sheets = con.execute('SELECT COUNT(DISTINCT "REPORT_DATE") FROM retail_accounts').fetchone()[0]
-    return {"r": roi.compute(con, s, roi.measured_uplift(insights.control_effect(con, s, sheets))),
-            "confirmed": bool(s.get("roi_confirmed"))}
+    measured, res = roi.measured_uplift(insights.control_effect(con, s, sheets)), roi.results_uplift(con, s)
+    source = "control" if measured is not None else "results" if res else "assumption"
+    uplift = measured if measured is not None else res["uplift"] if res else None
+    return {"r": roi.compute(con, s, uplift), "confirmed": bool(s.get("roi_confirmed")), "source": source, "res": res,
+            "simulated": workflow.mode("core_banking") != "live"}
 
 
 @app.route("/search")
@@ -1024,7 +1050,7 @@ def settings():
             abort(403)
         old = load_settings(con)
         try:
-            new = {k: float(request.form[k]) for k in scoring.DEFAULTS}
+            new = {k: float(request.form[k]) for k in scoring.DEFAULTS if k != "model_on"}  # kill switch: own card
         except (KeyError, ValueError):
             flash("Every setting must be a number.")
             return redirect(url_for("settings"))
@@ -1058,7 +1084,7 @@ def settings():
             rows = [r for r in rows if r["verdict"] == "Unusual"]
         return render_template("settings.html", tab="audit", rows=rows, unusual=unusual, only=request.args.get("ai"))
     groups = {}
-    for r in con.execute("SELECT * FROM settings"):
+    for r in con.execute("SELECT * FROM settings WHERE key != 'model_on'"):
         groups.setdefault(r["grp"], []).append(r)
     sheets = sorted(((d, n) for d, n in con.execute(
         'SELECT "REPORT_DATE", COUNT(*) FROM retail_accounts GROUP BY 1')), key=lambda x: retail.parse_date(x[0]) or date.min)
@@ -1126,12 +1152,59 @@ def set_theme():
     return redirect(url_for("settings", tab="appearance"))
 
 
+@app.post("/settings/kill-switch")
+@login_required("risk")
+def kill_switch():
+    """Settings -> Kill switch: credit risk stops (0) or resumes (1) the model's predictions and automated actions at once.
+    Dual control: the signed-in Credit Risk user re-enters their password and a second, different Credit Risk user or
+    Team Lead approves with theirs. The page always shows the state read back from the database, so a failed save never
+    shows a state that wasn't saved."""
+    want = request.form.get("model_on")
+    if want not in ("0", "1"):
+        abort(400)
+    con, lang = db(), session.get("lang", "en")
+    me = con.execute("SELECT password_hash FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    second = con.execute("SELECT id, name, role, password_hash FROM users WHERE username = ?",
+                         (request.form.get("approver", "").strip(),)).fetchone()
+    if not check_password_hash(me["password_hash"], request.form.get("password", "")):
+        refused, why = "Wrong password: the kill switch is unchanged.", "your password was wrong"
+    elif not second or second["id"] == g.user["id"] or second["role"] not in ("risk", "lead"):
+        refused, why = ("The second approver must be a different Credit Risk user or Team Lead: the kill switch is unchanged.",
+                        "no valid second approver")
+    elif not check_password_hash(second["password_hash"], request.form.get("approver_password", "")):
+        refused, why = "The second approver's password is wrong: the kill switch is unchanged.", "second approver's password wrong"
+    else:
+        refused = None
+    if refused:  # one message for every failure; the audit row says which check failed (never the passwords)
+        audit(con, "kill switch: refused", why)
+        con.commit()
+        flash(i18n.t(refused, lang) + " " + i18n.t("Model ON" if model_on(con) else "Model OFF", lang))
+        return redirect(url_for("settings") + "#kill")
+    try:
+        if con.execute("UPDATE settings SET value = ? WHERE key = 'model_on'", (int(want),)).rowcount != 1:
+            raise sqlite3.Error("the kill switch setting is missing")
+        audit(con, "kill switch", ("model ON: predictions and automated actions resume" if want == "1"
+                                   else "model OFF: predictions and automated actions stopped")
+              + f"; approved by {second['name']} ({second['role']})")
+        con.commit()
+        flash(i18n.t("Model ON: scoring, retraining, Awn and Jev run again." if want == "1" else
+                     "Model OFF: no scoring, retraining, Awn calls, WhatsApp reminders or Jev requests will start.", lang))
+    except sqlite3.Error as e:
+        con.rollback()
+        app.logger.exception("Kill switch not saved")
+        flash(i18n.t("Not saved: the kill switch is unchanged.", lang) + f" ({e}) "
+              + i18n.t("Model ON" if model_on(con) else "Model OFF", lang))
+    return redirect(url_for("settings") + "#kill")
+
+
 @app.post("/settings/import")
 @login_required("risk")
 def import_sheet():
     """Monthly upload of the Retail DATA sheet (CSV with the sheet's own columns), imported in the background."""
     f = request.files.get("sheet")
-    if IMPORT_JOB["running"]:
+    if not model_on(db()):  # run_retail refuses too; this keeps the file from being saved for nothing
+        flash("The model is switched off (Settings > Kill switch): no import was started.")
+    elif IMPORT_JOB["running"]:
         flash("An import is already running; wait for it to finish.")
     elif not f or not f.filename.lower().endswith(".csv"):
         flash("Choose the Retail DATA sheet saved as CSV (.csv).")
@@ -1153,7 +1226,11 @@ def import_sheet():
 @login_required("risk")
 def rescore():
     con = db()
-    counts = run_scoring(con)
+    try:
+        counts = run_scoring(con)
+    except ModelOff as e:
+        flash(e.message)
+        return redirect(url_for("settings") + "#kill")
     audit(con, "re-score", json.dumps(counts))
     con.commit()
     flash("Re-scored: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
@@ -1222,6 +1299,8 @@ def model_train():
         flash(f"Retrained at {t0:%H:%M} in {(datetime.now() - t0).total_seconds():.0f} s. Winner: {meta['winner']} "
               f"(out-of-time AUC {meta['deployed_oot']['auc']:.3f}). Re-scored {sum(counts.values()):,} clients: "
               + ", ".join(f"{counts[k]:,} {k}" for k in order if k in counts) + ".")
+    except ModelOff as e:
+        flash(e.message)
     except Exception as e:  # never a 500 page: say what failed; the previous model stays deployed
         con.rollback()
         app.logger.exception("Retrain failed")
@@ -1307,11 +1386,14 @@ def jev_connection():
         else:
             start = datetime.now()
             try:
+                require_model(con, "Jev connection test")
                 res = evalagent.ask_jev(evalagent.SAMPLE_STATE, key)
                 ms = int((datetime.now() - start).total_seconds() * 1000)
                 session["jev_test"] = {"ok": True, "ms": ms, "verdict": res["verdict"],
                                        "confidence": res["confidence"], "risk_score": res["risk_score"]}
                 audit(con, "Jev connection test", f"ok in {ms} ms: {res['verdict']}")
+            except ModelOff as e:
+                flash(e.message)
             except RuntimeError as e:
                 session["jev_test"] = {"ok": False, "error": str(e)[:300]}
                 audit(con, "Jev connection test", f"failed: {str(e)[:120]}")
@@ -1328,6 +1410,11 @@ def eval_jev(cid):
     key = evalagent.jev_key()
     if not key:
         flash("Jev is not connected. Credit risk can connect it in Settings.")
+        return redirect(request.referrer or url_for("settings", tab="eval"))
+    try:
+        require_model(con, f"Jev review of {cid}")
+    except ModelOff as e:
+        flash(e.message)
         return redirect(request.referrer or url_for("settings", tab="eval"))
     sc = con.execute("SELECT * FROM scores WHERE CUSTOMER_NO = ? AND in_scope = 1", (cid,)).fetchone()
     if not sc:
@@ -1501,7 +1588,11 @@ def followup_close(fid):
 def actions_run():
     con = db()
     window = "week" if request.form.get("window") == "week" else "tomorrow"
-    counts = run_awn(con, window)
+    try:
+        counts = run_awn(con, window)
+    except ModelOff as e:
+        flash(e.message)
+        return redirect(url_for("followups_page", tab="awn"))
     made = con.execute("SELECT COUNT(*) FROM followups WHERE status = 'open'").fetchone()[0]
     flash("Awn finished: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items())
                                               or "no customers to contact in this window") + f". Open follow-ups: {made:,}.")
@@ -1564,6 +1655,7 @@ def run_retail(con, path, user_id=0, say=click.echo):
     Every later sheet (the monthly upload): clients are updated in place, so contact history, overrides, collector
     assignments and last month's risk level are kept, and each alert shows how its risk moved since the last sheet.
     """
+    require_model(con, "Retail DATA import (retrain and re-score)", user_id=user_id)
     say("Reading the sheet…")
     had_sheet = retail.latest_report(con)  # a later sheet (daily or monthly) never replaces anyone's history
     n, dates = retail.import_csv(con, path)
@@ -1797,13 +1889,16 @@ def api_awn_outcome(ref):
     row = con.execute("SELECT c.CUSTOMER_NAME1, c.mobile, c.mobile_demo FROM customers c WHERE c.CUSTOMER_NO = ?",
                       (wf["CUSTOMER_NO"],)).fetchone()
 
+    on = model_on(con)  # kill switch off: Awn's result is still recorded, but no new WhatsApp or branch answer starts
+
     def sms():
-        if not row or not row["mobile"] or (awn.mode() == "live" and row["mobile_demo"]):
+        if not on or not row or not row["mobile"] or (awn.mode() == "live" and row["mobile_demo"]):
             return None  # never text a generated demo number for real
         return awn.send_whatsapp({"customer_ref": wf["CUSTOMER_NO"], "name": (row["CUSTOMER_NAME1"] or "customer").split()[0],
                              "phone": row["mobile"], "amount": f"{wf['amount'] or 0:,.0f}", "due": show_date(wf["due_date"])})["ref"]
     result = _api_apply(workflow.on_call, workflow.get(con, wf["id"]), outcome, send_sms=sms)
-    workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
+    if on:
+        workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
     audit(con, "workflow: Awn outcome", f"{wf['CUSTOMER_NO']}: {outcome}")
     con.commit()
     return result
@@ -1817,7 +1912,8 @@ def api_awn_reply(ref):
     con = db()
     act = con.execute("SELECT id FROM action_log WHERE channel = 'sms' AND ref = ? ORDER BY id DESC LIMIT 1", (ref,)).fetchone()
     result = _api_apply(lambda c, w, r: _whatsapp_reply(c, w, r, act and act["id"], awn_user(c)), wf, reply)
-    workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
+    if model_on(con):  # kill switch off: the reply is recorded, the simulated branch answer waits
+        workflow.demo_resolve(con)  # Appian not connected yet: a new branch task gets the branch's answer
     audit(con, "workflow: WhatsApp reply", f"{wf['CUSTOMER_NO']}: {reply}")
     con.commit()
     return result
@@ -1871,6 +1967,7 @@ def workflow_resolve(wid):
 def run_workflow(con, today=None):
     """The daily job, in order: flag overdue branch tasks, answer branch tasks while Appian is not connected, settle installments whose due date has come, then start
     today's calls (installments due in 7 working days)."""
+    require_model(con, "daily workflow run", user_id=0)
     moved = handoffs_to_branch(con, today)
     no_answer = no_answers_to_due_check(con)
     overdue = workflow.sla_monitor(con, today)
@@ -1893,15 +1990,36 @@ def workflow_run_cmd():
                f"{workflow.mode('appian')} Appian): {run_workflow(connect())}")
 
 
-def daily_import(con, folder=None, say=click.echo):
+def redated_copy(source, folder, today=None):
+    """A copy of the Retail DATA sheet `source` in `folder` with every REPORT_DATE set to today (m/d/yyyy, as the sheet
+    writes it), so the daily load reads it as today's report. The source file is not changed. Returns the copy's path."""
+    today = today or date.today()
+    out = os.path.join(folder, f"redated-{today.isoformat()}.csv")
+    with open(source, newline="", encoding="utf-8-sig") as f, open(out, "w", newline="", encoding="utf-8") as g:
+        rows, w = csv.reader(f), csv.writer(g)
+        head = next(rows)
+        i = head.index("REPORT_DATE")
+        w.writerow(head)
+        stamp = f"{today.month}/{today.day}/{today.year}"
+        w.writerows(r[:i] + [stamp] + r[i + 1:] for r in rows)
+    return out
+
+
+def daily_import(con, folder=None, say=click.echo, redate=None):
     """The daily load (07:00, before the 09:00 workflow): the newest Retail DATA export in DAILY_DIR is imported,
     retrained and re-scored like a manual upload, then moved to done/. Older unread exports are moved there too (only
     the newest matters for today's calls). Daily sheets older than 31 days go, except each month's last one.
+    redate: a Retail DATA sheet to re-date to today and load when IT's export has not arrived (until the core banking
+    export exists). Its balances and days past due stay those of the sheet; only REPORT_DATE moves.
     Returns the REPORT_DATEs imported, or None when IT's export has not arrived (yesterday's data stays)."""
+    require_model(con, "daily import", user_id=0)  # before the re-dated copy, so no stray file is left for tomorrow
     folder = folder or DAILY_DIR
     done = os.path.join(folder, "done")
     os.makedirs(done, exist_ok=True)
     files = sorted((os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".csv")), key=os.path.getmtime)
+    redated = not files and redate and retail.parse_date(retail.latest_report(con) or "") != date.today()
+    if redated:
+        files = [redated_copy(redate, folder)]
     if not files:
         audit(con, "daily import: no new file", f"Nothing in {folder}; Nabd keeps the last REPORT_DATE "
                                                 f"{show_date(retail.latest_report(con)) if retail.latest_report(con) else '-'}", user_id=0)
@@ -1915,8 +2033,11 @@ def daily_import(con, folder=None, say=click.echo):
         p = os.path.join(done, f)
         if os.path.getmtime(p) < datetime.now().timestamp() - 31 * 86400:
             os.remove(p)
-    gone = retail.prune_reports(con)
-    audit(con, "daily import", f"{n:,} rows, REPORT_DATE {', '.join(show_date(d) for d in dates)}"
+    # ponytail: a re-dated copy repeats the same rows every day, so only each month's last one is kept (keep_days=0),
+    # not 31 days of identical copies. IT's real export keeps the 31 days.
+    gone = retail.prune_reports(con, keep_days=0 if redated else 31)
+    audit(con, "daily import", (f"re-dated copy of {os.path.basename(redate)}: " if redated else "")
+          + f"{n:,} rows, REPORT_DATE {', '.join(show_date(d) for d in dates)}"
           + (f"; {len(files) - 1} older export(s) skipped" if len(files) > 1 else "")
           + (f"; removed daily sheets {', '.join(show_date(d) for d in gone)}" if gone else ""), user_id=0)
     con.commit()
@@ -1924,11 +2045,13 @@ def daily_import(con, folder=None, say=click.echo):
 
 
 @app.cli.command("daily-import")
-def daily_import_cmd():
+@click.option("--redate", type=click.Path(exists=True, dir_okay=False),
+              help="No export today? Load this Retail DATA sheet with REPORT_DATE set to today.")
+def daily_import_cmd(redate):
     """Load the newest Retail DATA export from the daily folder (schedule at 07:00, before workflow-run)."""
     con = connect()
     init_db(con)
-    dates = daily_import(con)
+    dates = daily_import(con, redate=redate)
     click.echo(f"Daily import: REPORT_DATE {', '.join(dates)}" if dates else f"Daily import: no new file in {DAILY_DIR}")
 
 

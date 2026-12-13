@@ -56,6 +56,8 @@
   </header>
   {% endif %}
   <main>
+    {% if model_off %}<div class="flash kill-off" role="alert"><b>{{ t('Model OFF') }}</b> · {{ t('The kill switch has stopped predictions and automated actions. Scores shown are from the last run.') }}
+      {% if user.role != 'collector' %}<a href="{{ url_for('settings') }}#kill">{{ t('Kill switch') }}</a>{% endif %}</div>{% endif %}
     {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
     {% block content %}{% endblock %}
   </main>

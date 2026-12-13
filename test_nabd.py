@@ -345,15 +345,35 @@ assert abs(_roi.compute(con, st, R["break_even"])["net"]) < 1e-6                
 assert _roi.compute(con, st, 0.3)["measured"] and _roi.compute(con, st, 0.3)["roi"] > R["roi"]  # a measured effect replaces it
 assert abs(_roi.measured_uplift({"ready": True, "small": False, "diff": 0.02, "control": {"rate": 0.10}}) - 0.2) < 1e-9
 assert _roi.measured_uplift({"ready": True, "small": True, "diff": 0.02, "control": {"rate": 0.10}}) is None  # too few
+# Early-warning results as the effect: 77% paid or action after contact vs 65% with none -> (77-65)/(1-65) of would-be-late.
+_ew = {"overall": {"total": 200, "commitment_pct": 0.77}, "channels": [("WhatsApp", {"total": 120, "commitment_pct": 0.70}),
+                                                                       ("Promised to pay", None)]}
+_real_an, _roi.workflow.analytics = _roi.workflow.analytics, lambda con: _ew
+_u = _roi.results_uplift(con, st)
+assert abs(_u["uplift"] - 0.12 / 0.35) < 1e-9 and _u["n"] == 200 and _u["channels"] == [("WhatsApp", 120, 0.70)]
+_ew["overall"]["total"] = 99
+assert _roi.results_uplift(con, st) is None                                                  # too few results: not used
+_ew["overall"].update(total=200, commitment_pct=0.5)
+assert _roi.results_uplift(con, st)["uplift"] == 0                                           # worse than no contact: no benefit
+_ew["overall"]["commitment_pct"] = 0.77
+import app as _appm  # noqa: E402
+from flask import render_template as _rt  # noqa: E402
+with _appm.app.test_request_context():
+    _rd = _appm._roi_data(con)
+    page = _rt("_roi.html", roi=_rd, user={"role": "risk"})
+_roi.workflow.analytics = _real_an
+assert _rd["source"] == "results" and abs(_rd["r"]["uplift"] - 0.12 / 0.35) < 1e-9
+assert "contact keeps <b>34%</b> of would-be-late clients" in page and "Extra vs no contact (65%)" in page and "+5 pts" in page
+assert "simulated until core banking is connected" in page                                    # core banking not live
 assert "Return on investment" not in risk.get("/").get_data(as_text=True)                 # roi_confirmed = 0: not on the Dashboard
-page = risk.get("/insights").get_data(as_text=True)                                         # on Insights: collapsed, an estimate
-assert re.search(r'<details class="card roi-estimate">\s*<summary[^>]*>Return on investment \(estimate', page), "ROI on Insights"
-assert "How this is calculated" in page.split('class="card roi-estimate"')[1]
+page = risk.get("/insights").get_data(as_text=True)                                         # on Insights: open, an estimate
+assert re.search(r'<details class="card roi-estimate" open>\s*<summary[^>]*>Return on investment \(estimate', page), "ROI on Insights"
+assert "How this is calculated" in page.split('class="card roi-estimate"')[1] and "return on cost" in page
 form = dict(load_settings(con), csrf=tok, roi_confirmed="1")                                 # Finance confirms, through Settings
 assert risk.post("/settings", data=form).status_code == 302 and load_settings(con)["roi_confirmed"] == 1
 page = risk.get("/").get_data(as_text=True)
-assert "Return on investment" in page and "ROI, cautious to base" in page and "How this is calculated" in page
-assert "assumptions confirmed by Finance" in page and "estimate, per month" not in page
+assert "Return on investment" in page and "return on cost" in page and "How this is calculated" in page
+assert "confirmed by Finance" in page and ", estimate" not in page
 assert "Return on investment" not in coll.get("/").get_data(as_text=True)
 
 # Jev connection panel: save (validated, never shown back), test, use, remove.
@@ -519,15 +539,16 @@ assert "Trained on the Retail DATA sheet" in lead.get("/settings?tab=model").get
 page = lead.get("/").get_data(as_text=True)
 assert "Key insights and risks" not in page and "Recommended actions" not in page                 # removed on request
 for part in ('class="hero exec-hero"', 'class="kpis"',
-             "Where the risk is: branches", "Product mix", "Outcome of alerts"):
+             "Where the risk is: branches", "Product mix"):
     assert part in page, part
-assert "Outcome funnel" not in page and "Risk mix" not in page and page.count("pie-s") >= 1     # funnel -> pie, risk mix removed
+assert "Outcome funnel" not in page and "Risk mix" not in page and "Outcome of alerts" not in page and "pie-s" not in page  # removed on request
+assert "Good to see you" not in page and "Last scored" not in page                         # greeting line removed on request
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
-assert len(kpi_blocks) == 6 and all(b.count("First sheet: no comparison yet") == 1 for _, b in kpi_blocks), kpi_blocks[:1]
-assert "First sheet: no trend yet" not in page and "Trend across monthly sheets" not in page and 'class="chart sm"' not in page                    # empty state, not a fake line
+assert len(kpi_blocks) == 5 and "no comparison" not in page and "Promise-kept rate" not in page, kpi_blocks[:1]   # removed on request
+assert "First sheet: no trend yet" not in page and "Trend across monthly sheets" not in page and 'class="chart sm"' not in page                    # trend chart removed on request
 assert not re.search(r'class="delta d-(good|bad|flat)"', page)
 assert "How Nabd works" not in page and "fl-node" not in page and "Work these first" not in page   # redundant parts removed
-assert page.count("Show as table") >= 3 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
+assert page.count("Show as table") >= 2 and ' style="' not in page and "<script>" not in page    # CSP: nothing inline
 n_al = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND COALESCE(override_tier, tier) IN ('High', 'Medium')").fetchone()[0]
 n_up = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 1 AND next_due IS NULL AND next_amount > 0").fetchone()[0]
 assert n_al and n_up and "clients need a call within 7 working days" in page and f"{n_up:,} installments are unpaid today" in page
@@ -612,22 +633,18 @@ risk.post("/rescore", data={"csrf": rtok})                                      
 assert {c: p for c, _, p in con.execute("SELECT CUSTOMER_NO, tier, prev_tier FROM scores")} == {c: p for c, _, p in moved}
 page = lead.get("/alerts?tiers=all").get_data(as_text=True)
 assert " from " in page or "back up to date" in page
-# Second sheet: the Dashboard KPIs show real changes against 12/31/2025, the trend appears, the risk mix moves.
+# Second sheet: the KPI cards show only their value; no change line vs the previous sheet (removed on request).
 import insights as _ins  # noqa: E402
 page = lead.get("/").get_data(as_text=True)
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
-assert "First sheet" not in page and page.count('class="chart sm"') == 2 and "First sheet: no trend yet" not in page
-assert sum(bool(re.search(r'class="delta d-(good|bad|flat)"', b)) for _, b in kpi_blocks) >= 5
-assert all("vs <span dir=\"ltr\">31/12/2025</span>" in b for _, b in kpi_blocks if 'class="delta d-' in b and "d-none" not in b)
+assert "First sheet" not in page and 'class="chart sm"' not in page and "Trend across monthly sheets" not in page
+assert 'class="delta' not in page and "no change" not in page
 st = _ins.sheet_stats(con)
 assert [x["report"] for x in st] == ["12/31/2025", "1/31/2026"]
 late_now = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 0").fetchone()[0]
 assert late_now == st[-1]["late"]                                                             # same definition as the scoring
-diff = st[-1]["late"] - st[-2]["late"]
-late_kpi = kpi_blocks[5][1]
-assert f"{late_now:,}" in late_kpi and ("no change" in late_kpi if not diff else
-                                       f"{abs(diff):,} worse" in late_kpi if diff > 0 else f"{abs(diff):,} better" in late_kpi), late_kpi
-assert ("▲" if diff > 0 else "▼" if diff < 0 else "■") in late_kpi and "Clients past due" in page
+late_kpi = kpi_blocks[4][1]
+assert f"{late_now:,}" in late_kpi and "Clients past due" in page, late_kpi
 assert "Risk mix" not in page                                                                      # risk mix removed
 
 # 24. Branch / RM filter on Alerts, Calendar and Insights: narrows, bad values ignored, collectors stay limited.
@@ -1116,10 +1133,39 @@ _ln = {"day": 25, "start": _d(2024, 1, 25), "end": _d(2027, 1, 25)}
 assert duecal.next_due(_ln, _d(2026, 12, 6)) == _d(2026, 12, 25) and duecal.next_due(_ln, _d(2026, 12, 26)) == _d(2027, 1, 25)
 assert duecal.next_due(_ln, _d(2027, 1, 26)) is None                              # past maturity
 page = client_for("risk1")[0].get("/").get_data(as_text=True)
-for words in ("clients need a call within 7 working days", "high-risk clients", "Risk exposure", "installments unpaid today",
-              "portfolio at risk", "monitored clients"):
+assert "alerts unpaid today or due by" not in page and "Risk exposure" not in page and " JOD of " not in page  # removed on request
+for words in ("clients need a call within 7 working days", "high-risk clients", "installments unpaid today",
+              "High/Medium Clients Flagged"):
     assert words in page, words
+assert "portfolio at risk" not in page
+# Clients Flagged is by balance: High + Medium balance ÷ balance of every watched client.
+_rows = [r for r in con.execute("SELECT COALESCE(sc.override_tier, sc.tier) AS t, (SELECT SUM(ABS(JOD)) FROM products p "
+                                "WHERE p.CUSTOMER_NO = sc.CUSTOMER_NO) AS b FROM scores sc WHERE sc.in_scope = 1")]
+_share = sum(b or 0 for t, b in _rows if t in ("High", "Medium")) / sum(b or 0 for _, b in _rows)
+assert f"{_share * 100:.1f}%" in page, _share                                   # the ring and its tip stay by balance
+_hm = sum(1 for t, _ in _rows if t in ("High", "Medium"))
+assert f"<b>{_hm:,}</b><span>High/Medium Clients Flagged</span>" in page, _hm   # the big number is the client count
 assert "instalment" not in page.lower().replace("installment", "")              # spelling: installment
+# Customer Experience Index: the average of the parts that have data; each part moves the way its formula says.
+import insights as _ins  # noqa: E402
+assert 'id="cx-title"' in page and "Customer Experience Index" in page
+assert page.index('id="wfr-title"') < page.index('id="cx-title"') < page.index('id="br-title"')  # below Early-warning results
+cx0 = _ins.cx_index(con)
+_have = [p["pct"] for p in cx0["parts"] if p["pct"] is not None]
+assert _have and cx0["score"] == round(sum(_have) / len(_have)) and 0 <= cx0["score"] <= 100
+_cx_id = con.execute("SELECT CUSTOMER_NO FROM customers WHERE CUSTOMER_NO NOT IN (SELECT CUSTOMER_NO FROM action_log) "
+                     "AND CUSTOMER_NO NOT IN (SELECT CUSTOMER_NO FROM contacts) LIMIT 1").fetchone()[0]
+_now = date.today().isoformat() + "T10:00:00"
+con.executemany("INSERT INTO action_log (CUSTOMER_NO, at, channel, status, trigger, outcome, mode) VALUES (?, ?, ?, ?, 'cx test', ?, 'simulation')",
+                [(_cx_id, _now, "call", "No answer", "no_answer")] + [(_cx_id, _now, "sms", "Delivered", "sent")] * 3)
+cx1 = {p["label"]: p for p in _ins.cx_index(con)["parts"]}
+_p0 = {p["label"]: p for p in cx0["parts"]}
+assert (cx1["Reached"]["den"], cx1["Reached"]["num"]) == (_p0["Reached"]["den"] + 1, _p0["Reached"]["num"])  # an unanswered call
+assert cx1["Good outcome"]["den"] == _p0["Good outcome"]["den"]                                             # not reached: not judged
+assert (cx1["Not over-contacted"]["den"], cx1["Not over-contacted"]["num"]) == (_p0["Not over-contacted"]["den"] + 1,
+                                                                                _p0["Not over-contacted"]["num"])  # 4 touches
+con.execute("DELETE FROM action_log WHERE trigger = 'cx test'"); con.commit()
+assert _ins.cx_index(con) == cx0
 assert client_for("risk1")[0].get("/alerts?tiers=high").status_code == 200
 
 # 37. "Other Loans" is shown as "Credit Card Loans" on every page and in CSV exports; the stored data keeps SUB_TYPE.
@@ -1384,6 +1430,16 @@ open(os.path.join(_daily, "retail_20260202.csv"), "wb").write(data.replace(b"1/3
 assert _app.daily_import(dcon, _daily, say=lambda m: None) == ["2/2/2026"]
 assert {c: p for c, p in dcon.execute("SELECT CUSTOMER_NO, prev_tier FROM scores")}.items() <= jan.items()   # same month: still vs 31 Jan
 assert "daily import" in dcon.execute("SELECT action FROM audit ORDER BY id DESC LIMIT 1").fetchone()[0]
+# No export today + --redate: the sheet is loaded with REPORT_DATE = today; the source file is untouched; once a day.
+_src = open(path, "rb").read()
+_td = _d.today()
+_today = f"{_td.month}/{_td.day}/{_td.year}"
+assert _app.daily_import(dcon, _daily, say=lambda m: None, redate=path) == [_today]
+assert open(path, "rb").read() == _src and sorted(os.listdir(_daily)) == ["done"]
+assert "re-dated copy" in dcon.execute("SELECT detail FROM audit ORDER BY id DESC LIMIT 1").fetchone()[0]
+_left = {r[0] for r in dcon.execute('SELECT DISTINCT "REPORT_DATE" FROM retail_accounts')}
+assert _today in _left and "2/1/2026" not in _left and "2/2/2026" in _left                 # re-dated: month-ends only
+assert _app.daily_import(dcon, _daily, say=lambda m: None, redate=path) is None             # already today's: not again
 # Retention: every day of the last 31 days, plus each month's last REPORT_DATE.
 import sqlite3  # noqa: E402
 pcon = sqlite3.connect(":memory:"); retail.ensure_tables(pcon)
@@ -1391,5 +1447,71 @@ _days = ["1/15/2026", "1/30/2026", "2/10/2026", "2/27/2026", "3/1/2026", "3/20/2
 pcon.executemany('INSERT INTO retail_accounts ("REPORT_DATE", "ACCOUNT") VALUES (?, ?)', [(d, f"A{i}") for i, d in enumerate(_days)])
 assert retail.prune_reports(pcon) == ["1/15/2026", "2/10/2026"]                          # 30 Jan and 27 Feb end their months
 assert sorted(r[0] for r in pcon.execute('SELECT "REPORT_DATE" FROM retail_accounts')) == sorted(["1/30/2026", "2/27/2026", "3/1/2026", "3/20/2026", "3/31/2026"])
+
+# 43. Kill switch: credit risk turns the model off; every model run and automated action is refused in the backend.
+risk43, rt43 = client_for("risk1")
+lead43, lt43 = client_for("lead1")
+assert 'id="kill"' in risk43.get("/settings").get_data(as_text=True) and "Model ON" in risk43.get("/settings").get_data(as_text=True)
+assert lead43.post("/settings/kill-switch", data={"csrf": lt43, "model_on": "0"}).status_code == 403    # not credit risk
+assert risk43.post("/settings/kill-switch", data={"model_on": "0"}).status_code == 400                  # no CSRF token
+assert risk43.post("/settings/kill-switch", data={"csrf": rt43, "model_on": "x"}).status_code == 400
+assert _app.model_on(connect())
+pw43 = creds["risk1"]                                                                     # the user re-enters their password
+assert 'type="password" name="password"' in risk43.get("/settings").get_data(as_text=True)
+ok43 = {"approver": "lead1", "approver_password": creds["lead1"]}                         # dual control: a second person
+assert 'name="approver"' in risk43.get("/settings").get_data(as_text=True)
+for bad, msg in ((dict(ok43, password="wrong-password"), "Wrong password"),                  # every failure: nothing changes
+                 (dict(ok43, password=""), "Wrong password"),
+                 (dict(ok43, password=pw43, approver="risk1", approver_password=pw43), "must be a different"),  # yourself
+                 (dict(ok43, password=pw43, approver="collector1", approver_password=creds["collector1"]), "must be a different"),
+                 (dict(ok43, password=pw43, approver="nobody"), "must be a different"),
+                 (dict(ok43, password=pw43, approver_password="wrong"), "approver&#39;s password is wrong"),
+                 ({"password": pw43}, "must be a different")):                               # no second approver at all
+    page = risk43.post("/settings/kill-switch", data={"csrf": rt43, "model_on": "0", **bad},
+                       follow_redirects=True).get_data(as_text=True)
+    assert msg in page and "kill switch is unchanged" in page and "kill-off" not in page and _app.model_on(connect()), msg
+assert connect().execute("SELECT COUNT(*) FROM audit WHERE action = 'kill switch: refused'").fetchone()[0] == 7
+page = risk43.post("/settings/kill-switch", data={"csrf": rt43, "model_on": "0", "password": pw43, **ok43}, follow_redirects=True).get_data(as_text=True)
+assert "Model OFF: no scoring" in page and 'class="flash kill-off"' in page and ' style="' not in page
+assert not _app.model_on(connect())                                                       # saved: a fresh connection sees it
+_det43 = connect().execute("SELECT detail FROM audit WHERE action = 'kill switch' ORDER BY id DESC").fetchone()[0]
+assert "model OFF" in _det43 and "approved by" in _det43 and "(lead)" in _det43               # who approved, in the log
+assert 'class="flash kill-off"' in lead43.get("/alerts").get_data(as_text=True)         # the banner, on every page
+risk43.post("/settings", data=dict(load_settings(connect()), csrf=rt43))                  # the settings form leaves it alone
+assert not _app.model_on(connect())
+k43 = connect()
+for fn in (lambda: _app.run_scoring(k43), lambda: _app.run_training(k43), lambda: _app.run_awn(k43),
+           lambda: _app.run_workflow(k43, _d(2026, 12, 10)), lambda: _app.run_retail(k43, "none.csv"),
+           lambda: _app.daily_import(k43, _daily, redate=path)):
+    try:
+        fn()
+        raise AssertionError("ran while the model was off")
+    except _app.ModelOff:
+        pass
+assert os.listdir(_daily) == ["done"]                                                     # no re-dated copy left behind
+assert k43.execute("SELECT COUNT(*) FROM audit WHERE action = 'kill switch: blocked'").fetchone()[0] >= 6
+before43 = k43.execute("SELECT MAX(scored_at) FROM scores").fetchone()[0]
+assert "switched off" in risk43.post("/rescore", data={"csrf": rt43}, follow_redirects=True).get_data(as_text=True)
+assert "switched off" in risk43.post("/model/train", data={"csrf": rt43}, follow_redirects=True).get_data(as_text=True)
+assert "switched off" in lead43.post("/actions/run", data={"csrf": lt43}, follow_redirects=True).get_data(as_text=True)
+assert connect().execute("SELECT MAX(scored_at) FROM scores").fetchone()[0] == before43   # nothing re-scored
+jev43 = []
+evalagent.urllib.request.urlopen, os.environ["TYPESAFE_API_KEY"] = (lambda req, timeout: jev43.append(req)), "test-key-43-xxxx"
+risk43.post("/eval/jev-connection", data={"csrf": rt43, "action": "test"})
+risk43.post("/eval/ANY/jev", data={"csrf": rt43})
+assert jev43 == []                                                                         # no LLM request left Nabd
+del os.environ["TYPESAFE_API_KEY"]
+evalagent.urllib.request.urlopen = real_urlopen
+# A save that fails shows the real, unchanged state, never the one asked for.
+k43.execute("DELETE FROM settings WHERE key = 'model_on'"); k43.commit()                 # missing row: the UPDATE saves nothing
+page = risk43.post("/settings/kill-switch", data={"csrf": rt43, "model_on": "0", "password": pw43, **ok43}, follow_redirects=True).get_data(as_text=True)
+assert "Not saved: the kill switch is unchanged." in page and "kill-off" not in page and _app.model_on(connect())
+_app.init_db(k43)                                                                          # restores the default: on
+k43.execute("UPDATE settings SET value = 0 WHERE key = 'model_on'"); k43.commit()
+# Back on: normal operation resumes with nothing else to reset.
+page = risk43.post("/settings/kill-switch", data={"csrf": rt43, "model_on": "1", "password": pw43, **ok43}, follow_redirects=True).get_data(as_text=True)
+assert "Model ON: scoring" in page and "kill-off" not in page and _app.model_on(connect())
+assert isinstance(_app.run_scoring(connect()), dict) and isinstance(_app.run_awn(connect()), dict)
+assert "Re-scored" in risk43.post("/rescore", data={"csrf": rt43}, follow_redirects=True).get_data(as_text=True)
 
 print("All Nabd checks passed.")

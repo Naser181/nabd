@@ -177,6 +177,8 @@ DEFAULTS = {
     "intercept": (-4.0, "Scorecard intercept (log-odds)", "Scorecard weights"),
     # ROI assumptions: PLACEHOLDERS for Finance to confirm; the control group's measured effect replaces the uplift.
     "roi_uplift": (0.15, "Uplift: share of would-be-late clients a contact keeps on time, vs no contact", "ROI assumptions"),
+    "roi_paid_without_contact": (0.65, "Share of due installments paid on time with no contact (compared with the "
+                                       "early-warning results)", "ROI assumptions"),
     "roi_cost_collection_case": (120, "Cost of one collections case (JOD): staff time, letters, follow-up", "ROI assumptions"),
     "roi_roll_rate": (0.05, "Share of early-late cases that end in default (90+ days)", "ROI assumptions"),
     "roi_lgd": (0.45, "Loss given default (share of the balance lost)", "ROI assumptions"),
@@ -192,6 +194,8 @@ DEFAULTS = {
     "control_share": (0.05, "Control group share of alerted clients (0 to 0.5)", "Control group"),
     "promise_days": (7, "Promise to pay with no date given: check the payment after N days", "Follow-up"),
     "retry_days": (2, "No answer: call again after N days", "Follow-up"),
+    # Kill switch: changed only by its own Settings card (app.kill_switch), never by the settings form.
+    "model_on": (1, "Kill switch: model predictions and automated actions (1 = on, 0 = off: nothing new runs)", "Kill switch"),
 }
 CONTROL_SALT = "nabd-control-2025"  # fixed: changing it reshuffles every client between the groups
 _W = {"INC1": 2.0, "INC5": 1.2, "INC2": 1.0, "INC4": 0.8, "BAL1": 0.9, "PAY1": 1.0, "PAY2": 1.2, "PAY3": 1.1,

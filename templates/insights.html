@@ -191,8 +191,8 @@
 </section>
 
 {% if keep %}<p class="note small">{{ t('Not filtered') }}: the ROI estimate and the New lenders section below cover the whole portfolio.</p>{% endif %}
-<details class="card roi-estimate">
-  <summary data-tip="Placeholder assumptions until Finance confirms them (Settings → ROI assumptions); then the ROI also shows on the Dashboard">Return on investment ({{ 'assumptions confirmed by Finance' if roi.confirmed else 'estimate: placeholder assumptions, not confirmed by Finance' }})</summary>
+<details class="card roi-estimate" open>
+  <summary data-tip="Costs and loss rates are placeholders until Finance confirms them (Settings → ROI assumptions); then the ROI also shows on the Dashboard">Return on investment ({{ 'confirmed by Finance' if roi.confirmed else 'estimate' }})</summary>
   {% include "_roi.html" %}
 </details>
 

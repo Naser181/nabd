@@ -1,34 +1,49 @@
-{# ROI section: Insights (collapsed, as an estimate) and the Dashboard once Finance has confirmed the assumptions. #}
-{% if roi %}{% set r = roi.r %}
+{# ROI section: Insights (as an estimate) and the Dashboard once Finance has confirmed the assumptions.
+   One number, one sentence on the money, one sentence on why, then the channels, the figures and the method. #}
+{% macro pct(v) %}{{ '%.0f'|format(v * 100) }}%{% endmacro %}
+{% macro jod(v) %}{{ '{:,.0f}'.format(v) }} JOD{% endmacro %}
+{% if roi %}{% set r = roi.r %}{% set res = roi.res %}
 <section class="roi" id="roi" aria-labelledby="roi-title">
-  <div class="head">
-    <h2 id="roi-title" class="section-title">Return on investment <span class="muted small">{{ 'per month, assumptions confirmed by Finance' if roi.confirmed else 'estimate, per month' }}</span></h2>
-    <p class="small">Counts only the <b>extra</b> clients a contact keeps on time: clients who would have paid anyway are not a benefit. {% if r.measured %}The effect is <b>measured</b> by the control group.{% else %}The effect is an assumption until the control group measures it{% if user.role == 'risk' %} (<a href="{{ url_for('settings') }}">Settings → ROI assumptions</a>){% endif %}.{% endif %}</p>
+  <h2 id="roi-title" class="section-title">Return on investment <span class="muted small">per month{{ ', confirmed by Finance' if roi.confirmed else ', estimate' }}</span></h2>
+  {% if roi.source == 'results' and roi.simulated %}<p class="roi-note">Based on the early-warning results, which are simulated until core banking is connected.</p>{% endif %}
+
+  <div class="roi-hero">
+    <p class="roi-big"><b>{{ '{:,.0f}'.format(r.roi * 100) if r.roi is not none else '–' }}%</b><span>return on cost</span></p>
+    <p class="roi-line">Nabd {{ 'saves' if r.net >= 0 else 'costs' }} <b>{{ jod(r.net|abs) }}</b> a month after all costs:
+      <b>{{ jod(r.benefit) }}</b> benefit − <b>{{ jod(r.cost) }}</b> cost. About <b>{{ '{:,.0f}'.format(r.kept) }}</b> clients a month stay on time because of a contact.</p>
   </div>
 
-  <div class="tiles">
-    <div class="tile t-watch" tabindex="0" data-tip="(Benefit − cost) ÷ cost. Cautious: half the effect and no credit-loss benefit. Base: the effect as set{{ ' and measured' if r.measured }}, with credit losses avoided.">
-      <b>{{ '{:,.0f}'.format(r.roi_cautious * 100) }}% to {{ '{:,.0f}'.format(r.roi * 100) }}%</b><span>ROI, cautious to base</span></div>
-    <div class="tile" tabindex="0" data-tip="Base benefit minus every monthly cost, the build included."><b>{{ '{:,.0f}'.format(r.net) }}</b><span>JOD net benefit a month (base)</span></div>
-    <div class="tile" tabindex="0" data-tip="Clients expected to go late among today's {{ '{:,}'.format(r.alerts) }} alerts ({{ '{:,.0f}'.format(r.late) }}) × the effect of contacting ({{ '%.0f'|format(r.uplift * 100) }}%)."><b>{{ '{:,.0f}'.format(r.kept) }}</b><span>clients kept on time a month</span></div>
-    <div class="tile" tabindex="0" data-tip="The effect contacting must have for the benefit to cover every cost. Below it, Nabd costs more than it saves."><b>{{ '%.1f'|format(r.break_even * 100) if r.break_even is not none else '–' }}%</b><span>break-even effect (assumed {{ '%.0f'|format(r.uplift * 100) }}%)</span></div>
-  </div>
+  <p class="roi-why"><b>Where the effect comes from:</b>
+  {% if roi.source == 'control' %}the control group. Clients who were contacted went late less often than clients who were not, so contact keeps <b>{{ pct(r.uplift) }}</b> of would-be-late clients on time.
+  {% elif roi.source == 'results' %}<b>{{ pct(res.rate) }}</b> of contacted clients paid or agreed an action ({{ '{:,}'.format(res.n) }} early-warning results), against <b>{{ pct(res.base) }}</b> who pay with no contact. Unpaid falls from {{ pct(1 - res.base) }} to {{ pct(1 - res.rate) }}, so contact keeps <b>{{ pct(r.uplift) }}</b> of would-be-late clients on time.
+  {% else %}an assumption: contact keeps <b>{{ pct(r.uplift) }}</b> of would-be-late clients on time. It is replaced by the early-warning results once there are enough of them.{% endif %}
+  {% if user.role == 'risk' %}<a href="{{ url_for('settings') }}">Change the assumptions</a>{% endif %}</p>
+
+  {% if res and res.channels %}
+  <section class="card">
+    <h3>By channel</h3>
+    <table class="small"><thead><tr><th>Channel</th><th class="num">Results</th><th class="num">Paid or action agreed</th><th class="num">Extra vs no contact ({{ pct(res.base) }})</th></tr></thead><tbody>
+      {% for label, n, rate in res.channels %}<tr><td>{{ t(label) }}</td><td class="num">{{ '{:,}'.format(n) }}</td><td class="num">{{ pct(rate) }}</td>
+        <td class="num">{{ '%+.0f'|format((rate - res.base) * 100) }} pts</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  {% endif %}
 
   <section class="card">
-    <h3>Benefit and cost a month, JOD</h3>
-    <table class="small"><thead><tr><th>Item</th><th class="num">JOD a month</th></tr></thead><tbody>
-      {% for k, v in r.benefits.items() %}<tr><td>{{ k }}</td><td class="num">+{{ '{:,.0f}'.format(v) }}</td></tr>{% endfor %}
-      {% for k, v in r.costs.items() %}<tr><td>{{ k }}</td><td class="num">−{{ '{:,.0f}'.format(v) }}</td></tr>{% endfor %}
-    </tbody><tfoot><tr><th scope="row">Net (base)</th><td class="num"><b>{{ '{:,.0f}'.format(r.net) }}</b></td></tr></tfoot></table>
+    <h3>Benefit and cost a month</h3>
+    <table class="small"><tbody>
+      {% for k, v in r.benefits.items() %}<tr><td>{{ k }}</td><td class="num">+{{ jod(v) }}</td></tr>{% endfor %}
+      {% for k, v in r.costs.items() %}<tr><td>{{ k }}</td><td class="num">−{{ jod(v) }}</td></tr>{% endfor %}
+    </tbody><tfoot><tr><th scope="row">Net</th><td class="num"><b>{{ jod(r.net) }}</b></td></tr></tfoot></table>
+    <p class="small muted">Cautious case (half the effect, no credit-loss benefit): {{ '{:,.0f}'.format(r.roi_cautious * 100) }}% ROI. Break-even: contact must keep {{ '%.1f'|format(r.break_even * 100) if r.break_even is not none else '–' }}% of would-be-late clients on time.</p>
   </section>
 
   <details class="card roi-method"><summary>How this is calculated</summary>
     <ol>
-      <li><b>Clients kept on time</b> = the model's chance of going late, added up over today's {{ '{:,}'.format(r.alerts) }} High and Medium alerts ({{ '{:,.0f}'.format(r.late) }} expected late), × the effect of contacting them ({{ '%.0f'|format(r.uplift * 100) }}%{{ ', measured' if r.measured else ', assumed' }}).</li>
+      <li><b>Clients kept on time</b> = clients expected to go late among today's {{ '{:,}'.format(r.alerts) }} High and Medium alerts ({{ '{:,.0f}'.format(r.late) }}) × the share contact keeps on time ({{ pct(r.uplift) }}).</li>
       <li><b>Benefit</b> = each client kept on time × (one collections case avoided + chance of default × loss given default × their balance).</li>
       <li><b>Cost</b> = an Awn AI call for each of the {{ '{:,}'.format(r.high) }} High alerts, a staff call for each Medium alert, the platform, and the build spread over its life.</li>
-      <li><b>Cautious case</b>: half the effect, operational savings only. <b>Break-even</b>: the effect needed for benefit to equal cost.</li>
-      <li><b>Making it measured</b>: switch the control group on; after two monthly sheets its difference in late rates replaces the assumed effect. Finance confirms the costs, chance of default and loss given default.</li>
+      <li><b>The effect</b> comes from the control group once it is reliable, otherwise from the early-warning results, otherwise from Settings. Only the <b>extra</b> clients count: clients who would have paid anyway are not a benefit.</li>
     </ol>
   </details>
 </section>

@@ -225,6 +225,29 @@ AR = {
     "alerts unpaid today or due by": "تنبيهات غير مسددة اليوم أو مستحقة حتى", "high-risk clients": "عميلًا عالي المخاطر",
     "Risk exposure": "التعرض للمخاطر", "outstanding": "رصيد قائم", "portfolio at risk": "من المحفظة معرضة للمخاطر",
     "flagged of": "عميلًا مُنبَّهًا من أصل", "monitored clients": "عميلًا تحت المراقبة",
+    "High/Medium Clients Flagged": "عملاء مرتفعو/متوسطو المخاطر المُنبَّه عليهم",
+    "Customer Experience Index": "مؤشر تجربة العملاء", "last 30 days": "آخر 30 يومًا",
+    "Customer Experience Index by part": "مؤشر تجربة العملاء حسب المكوّن",
+    "A service-quality score from what Nabd records, not a client survey: the average of the four parts below.":
+        "مقياس لجودة الخدمة مبني على ما يسجّله نبض، وليس استبيانًا للعملاء: متوسط المكوّنات الأربعة أدناه.",
+    "How well clients were served in the last 30 days: the average of the four parts below, each a share from 0 to 100.":
+        "مدى جودة خدمة العملاء في آخر 30 يومًا: متوسط المكوّنات الأربعة أدناه، كلٌّ منها نسبة من 0 إلى 100.",
+    "CX Index = average of Reached, Good outcome, Served on time and Not over-contacted":
+        "مؤشر التجربة = متوسط: تم الوصول، نتيجة جيدة، خدمة في الوقت، عدم الإفراط في التواصل",
+    "Good outcome": "نتيجة جيدة", "Served on time": "خدمة في الوقت",
+    "Not over-contacted": "عدم الإفراط في التواصل", "Left out, no data yet": "مستبعد، لا بيانات بعد",
+    "Part": "المكوّن", "Count": "العدد", "Out of": "من أصل", "Share": "النسبة",
+    "No contacts in the last 30 days yet.": "لا يوجد تواصل في آخر 30 يومًا بعد.",
+    "Contact attempts that reached the client: Awn calls and collectors' contacts: {n} of {d} ({p})":
+        "محاولات تواصل وصلت إلى العميل، مكالمات عون وتواصل المحصّلين: {n} من {d} ({p})",
+    "Reached contacts that ended paid, with a plan agreed or a promise to pay on time: {n} of {d} ({p})":
+        "تواصل انتهى بالسداد أو بخطة متفق عليها أو بوعد بالسداد في الموعد: {n} من {d} ({p})",
+    "Branch tasks closed within the 2-working-day deadline: {n} of {d} ({p})":
+        "مهام الفروع المغلقة خلال مهلة يومَي عمل: {n} من {d} ({p})",
+    "Clients contacted at most 3 times (calls, WhatsApp and collectors together): {n} of {d} ({p})":
+        "عملاء تم التواصل معهم 3 مرات أو أقل (مكالمات وواتساب ومحصّلون معًا): {n} من {d} ({p})",
+    "Outstanding balance of High and Medium clients ÷ outstanding balance of all monitored clients":
+        "الرصيد القائم للعملاء مرتفعي ومتوسطي المخاطر ÷ الرصيد القائم لجميع العملاء تحت المراقبة",
     "High and Medium alerts with an installment unpaid today or due within the next 7 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients": "تنبيهات مرتفعة ومتوسطة لديها قسط غير مسدد اليوم أو مستحق خلال أيام العمل السبعة القادمة (الأحد إلى الخميس؛ تواريخ الاستحقاق تقديرية كما في التقويم)، كنسبة من العملاء تحت المتابعة",
     "Clients the model rates High; risk exposure is their outstanding balance on every facility": "العملاء الذين يصنفهم النموذج مرتفعي المخاطر؛ التعرض للمخاطر هو رصيدهم القائم على جميع التسهيلات",
     "Flagged clients (High + Medium) ÷ monitored clients": "العملاء المُنبَّه عليهم (مرتفع + متوسط) ÷ العملاء تحت المراقبة", "Retraining… under a minute": "جارٍ إعادة التدريب… أقل من دقيقة",
@@ -393,6 +416,30 @@ AR.update({
     "all branches": "جميع الفروع", "Commitment = (paid + action taken) ÷ all results": "الالتزام = (مسدد + إجراء متخذ) ÷ كل النتائج",
     "payment commitment": "التزام بالسداد", "actions taken": "إجراء متخذ", "No results yet": "لا نتائج بعد",
     "All channels": "كل القنوات", "Channel": "القناة", "By branch_code on Insights": "حسب branch_code في التحليلات",
+    # Kill switch
+    "Kill switch": "مفتاح الإيقاف الطارئ", "Model ON": "النموذج يعمل", "Model OFF": "النموذج متوقف",
+    "Turn the model off": "إيقاف النموذج", "Turn the model on": "تشغيل النموذج",
+    "Only the credit risk team can change it.": "فريق مخاطر الائتمان وحده يمكنه تغييره.",
+    "Off stops the model at once: no scoring, retraining, Retail DATA import, Awn calls, WhatsApp reminders, daily workflow or Jev requests start, from the app or the scheduled tasks. Scores already made stay visible; results Awn and Appian send back are still recorded. On resumes normal operation.":
+        "الإيقاف يوقف النموذج فورًا: لا يبدأ أي تقييم أو إعادة تدريب أو استيراد لبيانات Retail DATA أو اتصالات عون أو تذكيرات واتساب أو سير العمل اليومي أو طلبات Jev، من التطبيق أو من المهام المجدولة. تبقى التقييمات السابقة ظاهرة، وتُسجَّل النتائج التي يرسلها عون وAppian. التشغيل يعيد العمل الطبيعي.",
+    "Turn the model off? No predictions or automated actions will run until it is turned back on.":
+        "إيقاف النموذج؟ لن تعمل أي تنبؤات أو إجراءات آلية حتى يُعاد تشغيله.",
+    "Turn the model back on? Scoring, Awn and Jev will run again.": "إعادة تشغيل النموذج؟ سيعود التقييم وعون وJev للعمل.",
+    "The kill switch has stopped predictions and automated actions. Scores shown are from the last run.":
+        "أوقف مفتاح الإيقاف الطارئ التنبؤات والإجراءات الآلية. التقييمات المعروضة من آخر تشغيل.",
+    "Model ON: scoring, retraining, Awn and Jev run again.": "النموذج يعمل: عاد التقييم وإعادة التدريب وعون وJev للعمل.",
+    "Model OFF: no scoring, retraining, Awn calls, WhatsApp reminders or Jev requests will start.":
+        "النموذج متوقف: لن يبدأ أي تقييم أو إعادة تدريب أو اتصالات عون أو تذكيرات واتساب أو طلبات Jev.",
+    "Not saved: the kill switch is unchanged.": "لم يُحفظ: مفتاح الإيقاف الطارئ لم يتغير.",
+    "Wrong password: the kill switch is unchanged.": "كلمة المرور غير صحيحة: مفتاح الإيقاف الطارئ لم يتغير.",
+    "Your password, to confirm it is you": "كلمة المرور الخاصة بك، للتأكد من هويتك",
+    "Dual control: two people approve every change, you and a second Credit Risk user or Team Lead.":
+        "رقابة مزدوجة: يوافق شخصان على كل تغيير، أنت ومستخدم ثانٍ من إدارة المخاطر الائتمانية أو قائد فريق.",
+    "Second approver: username": "الموافق الثاني: اسم المستخدم", "Second approver: password": "الموافق الثاني: كلمة المرور",
+    "The second approver must be a different Credit Risk user or Team Lead: the kill switch is unchanged.":
+        "يجب أن يكون الموافق الثاني مستخدمًا آخر من إدارة المخاطر الائتمانية أو قائد فريق: مفتاح الإيقاف الطارئ لم يتغير.",
+    "The second approver's password is wrong: the kill switch is unchanged.":
+        "كلمة مرور الموافق الثاني غير صحيحة: مفتاح الإيقاف الطارئ لم يتغير.",
 })
 
 

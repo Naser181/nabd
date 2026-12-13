@@ -74,6 +74,12 @@
   });
 })();
 
+// Forms that need a yes first (data-confirm), e.g. the kill switch.
+document.addEventListener("submit", function (e) {
+  var msg = e.target.getAttribute && e.target.getAttribute("data-confirm");
+  if (msg && !window.confirm(msg)) e.preventDefault();
+});
+
 // Long-running forms (data-busy): show progress on the button and block a second submit.
 document.addEventListener("submit", function (e) {
   var form = e.target, msg = form.getAttribute && form.getAttribute("data-busy");

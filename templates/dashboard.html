@@ -25,17 +25,6 @@
   {% endfor %}
 </svg></div>
 {% endmacro %}
-{% macro line(c, title) %}
-<div class="chart-wrap"><svg class="chart sm" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ title }}, {{ c.end.value }}">
-  {% for y, lab in c.yticks %}<line class="grid-line" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="tick" x="{{ c.left - 8 }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ lab }}</text>{% endfor %}
-  {% for x, lab in c.xticks %}<text class="tick" x="{{ x }}" y="{{ c.base + 22 }}" text-anchor="middle">{{ lab }}</text>{% endfor %}
-  <path class="area" d="{{ c.area }}"/>
-  <path class="line" d="{{ c.path }}"/>
-  <circle class="dot" cx="{{ c.end.x }}" cy="{{ c.end.y }}" r="5"/>
-  <text class="val" x="{{ c.end.x - 10 }}" y="{{ c.end.y - 12 }}" text-anchor="end">{{ c.end.value }}</text>
-  {% for p in c.pts %}<g class="hit" tabindex="0" data-tip="{{ title }} · REPORT_DATE {{ p.label }}: {{ p.value }}"><rect class="hit-area" x="{{ p.x - 14 }}" y="0" width="28" height="{{ c.base }}"/><circle class="dot small-dot" cx="{{ p.x }}" cy="{{ p.y }}" r="4"/></g>{% endfor %}
-</svg></div>
-{% endmacro %}
 {% macro measure_toggle(id, tip) %}
 <fieldset class="seg-toggle" data-tip="{{ tip }}"><legend class="sr-only">{{ t('Measure') }}</legend>
   <input class="sr-only" type="radio" name="{{ id }}-m" id="{{ id }}-n" checked><label for="{{ id }}-n">{{ t('Clients') }}</label>
@@ -75,16 +64,15 @@
   <div class="hero-donuts">
     {% for n, big, label, sub, tip, href in (
         (bi.call_week, '{:,}'.format(bi.call_week), 'clients need a call within 7 working days',
-         t('alerts unpaid today or due by') ~ ' ' ~ bi.week_end|dt,
+         '',
          'High and Medium alerts with an installment unpaid today or due within the next 7 working days (Sunday to Thursday; due dates estimated like the Calendar), as a share of watched clients', url_for('queue', tiers='call', **keep)),
         (bi.high, '{:,}'.format(bi.high), 'high-risk clients',
-         t('Risk exposure') ~ ' ' ~ '{:,.0f}'.format(bi.high_exposure) ~ ' JOD ' ~ t('outstanding'),
+         '',
          'Clients the model rates High; risk exposure is their outstanding balance on every facility', url_for('queue', tiers='high', **keep)),
         (bi.unpaid, '{:,}'.format(bi.unpaid), 'installments unpaid today', '{:,.0f}'.format(bi.unpaid_amount) ~ ' JOD ' ~ t('unpaid on the report date'),
          'Clients 0 days past due with an installment unpaid on the report date, as a share of watched clients', url_for('queue', tiers='call', **keep)),
-        (bi.alerts, '%.1f%%'|format(bi.par * 100), 'portfolio at risk',
-         '{:,}'.format(bi.alerts) ~ ' ' ~ t('flagged of') ~ ' ' ~ '{:,}'.format(bi.watched) ~ ' ' ~ t('monitored clients'),
-         'Flagged clients (High + Medium) ÷ monitored clients', url_for('queue', tiers='call', **keep))) %}
+        (bi.flagged_share * W, '{:,}'.format(bi.alerts), 'High/Medium Clients Flagged', '',
+         'Outstanding balance of High and Medium clients ÷ outstanding balance of all monitored clients', url_for('queue', tiers='call', **keep))) %}
     {% set share = n / W %}{% set arc = (share * 251.33)|round(2) %}
     <a class="donut-card" href="{{ href }}" data-tip="{{ t(tip) }}: {{ '%.1f'|format(share * 100) }}%">
       <svg class="donut" viewBox="0 0 100 100" role="img" aria-label="{{ big }} {{ t(label) }} ({{ '%.0f'|format(share * 100) }}%)">
@@ -92,11 +80,10 @@
         <circle class="donut-value" cx="50" cy="50" r="40" stroke-dasharray="{{ arc }} 251.33" transform="rotate(-90 50 50)"/>
         <text class="donut-pct" x="50" y="56" text-anchor="middle">{{ '%.0f'|format(share * 100) }}%</text>
       </svg>
-      <span class="donut-text"><b>{{ big }}</b><span>{{ t(label) }}</span><small>{{ sub }}</small></span>
+      <span class="donut-text"><b>{{ big }}</b><span>{{ t(label) }}</span>{% if sub %}<small>{{ sub }}</small>{% endif %}</span>
     </a>
     {% endfor %}
   </div>
-  <p>{{ t('Good to see you,') }} {{ user.name.split()[0] }}. {{ t('Last scored') }} <span dir="ltr">{{ scored_at|dt if scored_at else t('never') }}</span>{% if bi.prev_report %} · {{ t('changes are against the sheet of') }} <span dir="ltr">{{ bi.prev_report|dt }}</span>{% endif %}.</p>
   {% include "_filter.html" %}
 </section>
 
@@ -105,24 +92,9 @@
   <a class="kpi{{ ' k-' ~ k.accent if k.accent }}" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt(k.tip) }}">
     <span class="kpi-label">{{ t(k.label) }}</span>
     <b class="kpi-value">{{ k.value }}{% if k.unit %} <small>{{ k.unit }}</small>{% endif %}</b>
-    {% if k.change %}<span class="delta {{ k.change.cls }}"><span aria-hidden="true">{{ k.change.arrow }}</span><span class="sr-only">{{ t(k.change.dir) }}</span> {{ k.change.text }} {{ t(k.change.word) }} <span class="delta-vs">{{ t('vs') }} <span dir="ltr">{{ bi.prev_report|dt }}</span></span></span>
-    {% else %}<span class="delta d-none">{{ t(k.no_compare) }}</span>{% endif %}
   </a>
   {% endfor %}
 </section>
-
-
-{% if C.trend_late %}{# only once two or more monthly sheets give a real trend #}
-<section class="card chart-card" aria-labelledby="trend-title">
-  <h2 id="trend-title">{{ t('Trend across monthly sheets') }}</h2>
-  <p class="small muted">{{ t('Share of financed clients on each imported REPORT_DATE. Each panel has its own scale; hover a date for its value.') }}</p>
-  <div class="multiples">
-    <figure><figcaption>{{ t('Moved to collections (past due)') }}</figcaption>{{ line(C.trend_late, t('Moved to collections (past due)')) }}</figure>
-    <figure><figcaption>{{ t('Unpaid on the report date (0 days)') }}</figcaption>{{ line(C.trend_unpaid, t('Unpaid on the report date (0 days)')) }}</figure>
-  </div>
-  {{ table_view(t('Trend across monthly sheets'), ['REPORT_DATE', 'Financed clients', 'Moved to collections (past due)', 'Unpaid on the report date (0 days)'], bi.tables.trend) }}
-</section>
-{% endif %}
 
 {% set o = wfa.overall %}
 <section class="card chart-card wf-card" aria-labelledby="wfr-title">
@@ -161,6 +133,22 @@
   {% else %}<p class="muted">{{ t('No results yet: they arrive as installments Awn called about reach their due date or their branch closes the task.') }}</p>{% endif %}
 </section>
 
+{% set cx = bi.cx %}
+<section class="card chart-card cx-card" aria-labelledby="cx-title">
+  <h2 id="cx-title" tabindex="0" data-tip="{{ t('A service-quality score from what Nabd records, not a client survey: the average of the four parts below.') }}">{{ t('Customer Experience Index') }}</h2>
+  <p class="small muted">{{ t('How well clients were served in the last 30 days: the average of the four parts below, each a share from 0 to 100.') }}</p>
+  {% if cx.score is not none %}
+  <div class="wf-top">
+    <div class="wf-hero" tabindex="0" data-tip="{{ t('CX Index = average of Reached, Good outcome, Served on time and Not over-contacted') }}">
+      <b>{{ cx.score }}<small>/100</small></b><span>{{ t('Customer Experience Index') }}</span><small>{{ t('last 30 days') }}</small></div>
+    <div class="wf-main">{{ bars(cx.chart, t('Customer Experience Index by part')) }}
+      {% if cx.missing %}<p class="small muted">{{ t('Left out, no data yet') }}: {% for m in cx.missing %}{{ t(m) }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}</div>
+  </div>
+  {% set rows = [] %}{% for p in cx.parts %}{% set _ = rows.append([p.label, '{:,}'.format(p.num), '{:,}'.format(p.den), ('%.1f%%'|format(p.pct)) if p.pct is not none else '–']) %}{% endfor %}
+  {{ table_view(t('Customer Experience Index'), ['Part', 'Count', 'Out of', 'Share'], rows) }}
+  {% else %}<p class="muted">{{ t('No contacts in the last 30 days yet.') }}</p>{% endif %}
+</section>
+
 <div class="grid">
   <section class="card chart-card measure" aria-labelledby="br-title">
     <div class="card-head"><h2 id="br-title">{{ t('Where the risk is: branches') }}</h2>{{ measure_toggle('br', t('Rank branches by alerted clients or by the JOD they owe')) }}</div>
@@ -183,21 +171,6 @@
   </section>
 </div>
 
-<section class="card chart-card" aria-labelledby="oc-title">
-  <h2 id="oc-title">{{ t('Outcome of alerts') }}</h2>
-  <p class="small muted">{{ t('Every High and Medium alert in one group, from not contacted yet to a kept promise or plan.') }}</p>
-  {% if C.pie %}{% set c = C.pie %}
-  <div class="pie-wrap">
-    <svg class="chart pie" viewBox="{{ -c.r - 4 }} {{ -c.r - 4 }} {{ 2 * c.r + 8 }} {{ 2 * c.r + 8 }}" role="img" aria-label="{{ t('Outcome of alerts') }}">
-      {% for sl in c.slices %}<path class="hit pie-s{{ sl.slot }}" d="{{ sl.d }}" tabindex="0" data-tip="{{ t(sl.label) }}: {{ '{:,}'.format(sl.n) }} {{ t('clients') }}, {{ '%.1f'|format(sl.share * 100) }}%"/>{% endfor %}
-    </svg>
-    <ul class="pie-legend">
-      {% for slot, label, n, share in c.legend %}<li><i class="key pie-k{{ slot }}" aria-hidden="true"></i><span>{{ t(label) }}</span><b>{{ '{:,}'.format(n) }}</b><span class="muted">{{ '%.0f'|format(share * 100) }}%</span></li>{% endfor %}
-    </ul>
-  </div>
-  {{ table_view(t('Outcome of alerts'), ['Group', 'Clients', 'Share of alerts'], bi.tables.outcome) }}
-  {% else %}<p class="muted">{{ t('No alerts.') }}</p>{% endif %}
-</section>
 {% include "_roi.html" %}
 
 {% else %}
