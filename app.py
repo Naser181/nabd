@@ -1102,7 +1102,7 @@ def settings():
 @app.post("/settings/digest")
 @login_required("risk")
 def digest_settings():
-    """Save, test or remove the daily digest delivery. Passwords and webhook URLs are never shown back or logged."""
+    """Save, test or remove the daily digest email delivery. The password is never shown back or logged."""
     con, action = db(), request.form.get("action")
     if action == "save":
         conf, err = digest.from_form(request.form, digest.config())
@@ -1115,7 +1115,7 @@ def digest_settings():
     elif action == "test":
         conf = digest.config()
         if not digest.configured(conf):
-            flash("Configure SMTP or a Teams webhook first.")
+            flash("Configure the email (SMTP) delivery first.")
         else:
             try:
                 digest.send(conf, digest.digest(con, request.url_root), test=True)

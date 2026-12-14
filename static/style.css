@@ -378,7 +378,16 @@ button[disabled] { opacity: .45; cursor: not-allowed; }
 .charts { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
 .chart-card h2 { font-size: 1rem; margin-bottom: var(--s1); }
 .chart-wrap { overflow-x: auto; }
-.cx-card svg.chart { max-width: 640px; }  /* four short bars: keep the text the size of the other charts */
+/* Customer Experience Index: one ring per part, the dashboard's donut in the brand orange on a light card */
+.cx-rings { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--s3); }
+.cx-rings li { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: var(--s2); border-radius: var(--r-sm); }
+.cx-rings li:hover, .cx-rings li:focus-visible { background: rgba(238, 74, 3, .06); }
+.cx-rings b { font-size: .9rem; font-weight: 600; color: var(--text); margin-top: var(--s1); }
+.cx-rings small { font-size: .78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cx-donut { width: 92px; height: 92px; }
+.cx-donut .donut-track { stroke: var(--text); stroke-opacity: .1; }  /* light and dark themes */
+.cx-donut .donut-value { stroke: var(--chart-mark); }
+.cx-donut .donut-pct { fill: var(--text); }
 svg.chart { display: block; width: 100%; min-width: 520px; height: auto; margin-top: var(--s3); overflow: visible; }
 svg.chart .grid-line { stroke: var(--chart-grid); stroke-width: 1; }
 svg.chart .axis { stroke: var(--border-strong); stroke-width: 1; }
@@ -771,6 +780,16 @@ svg.chart a.hit:hover .cat, svg.chart a.hit:focus .cat { fill: var(--text); text
 .hero .filter-bar { display: inline-flex; flex-wrap: nowrap; width: auto; max-width: 100%; vertical-align: top; }
 .hero .filter-bar label { flex: 0 0 240px; }
 @media (max-width: 720px) { .hero .filter-bar { flex-wrap: wrap; } .hero .filter-bar label { flex: 1 1 200px; } }
+/* Dashboard: Branch filter with the two headline numbers to its right */
+.hero-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--s3); }
+.hero-row .filter-bar { flex: 0 0 auto; align-self: stretch; align-items: center; }
+.hero-row .kpis { flex: 1 1 380px; margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hero-row .kpi { padding: var(--s3) var(--s4); justify-content: center; color: #FFFFFF;  /* same panel as the cards above */
+  background: rgba(15, 15, 20, .30); background-image: none; border: 1px solid rgba(255, 255, 255, .18); box-shadow: none; }
+.hero-row .kpi::before { display: none; }
+.hero-row .kpi:hover, .hero-row .kpi:focus-visible { color: #FFFFFF; background: rgba(15, 15, 20, .45); border-color: rgba(255, 255, 255, .3); box-shadow: none; }
+.hero-row .kpi-label { color: rgba(255, 255, 255, .85); font-weight: 600; }
+.hero-row .kpi-value, .hero-row .kpi-value small { color: #FFFFFF; }
 .hero .filter-bar button.secondary { color: #FFFFFF; background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .6); }
 .hero .filter-bar button.secondary:hover, .hero .filter-bar button.secondary:focus-visible { background: rgba(255, 255, 255, .26); }
 @media (max-width: 720px) { .donut-card { flex: 1 1 100%; } }

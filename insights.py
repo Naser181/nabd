@@ -61,9 +61,9 @@ def line_chart(points, fmt, label_last=True):
             "end": {"x": xs[-1], "y": ys[-1], "value": fmt(points[-1][1])} if label_last else None}
 
 
-def hbars(items, fmt, width=640, bar=18, gap=14, label_w=190, vmax=None):
-    """items: [(label, value)] sorted. Ranked horizontal bars, value at the tip; vmax fixes the scale (100 for percentages)."""
-    vmax = vmax or max([v for _, v in items] + [1])
+def hbars(items, fmt, width=640, bar=18, gap=14, label_w=190):
+    """items: [(label, value)] sorted. Ranked horizontal bars, value at the tip."""
+    vmax = max([v for _, v in items] + [1])
     x0, x1max = label_w, width - 70
     rows = []
     for i, (lab, v) in enumerate(items):
@@ -407,10 +407,7 @@ def cx_index(con, where="", args=(), today=None):
               "Clients contacted at most 3 times (calls, WhatsApp and collectors together)")]
     rows = [{"label": lab, "num": n, "den": d, "pct": 100 * n / d if d else None, "tip": tip} for lab, n, d, tip in parts]
     have = [r["pct"] for r in rows if r["pct"] is not None]
-    chart = hbars([(r["label"], r["pct"]) for r in rows if r["pct"] is not None], lambda v: f"{v:.0f}%", label_w=170, vmax=100)
-    for r, row in zip(chart["rows"], [r for r in rows if r["pct"] is not None]):
-        r["tip"] = (row["tip"] + ": {n} of {d} ({p})", {"n": _num(row["num"]), "d": _num(row["den"]), "p": f"{row['pct']:.1f}%"})
-    return {"score": round(sum(have) / len(have)) if have else None, "parts": rows, "chart": chart if have else None,
+    return {"score": round(sum(have) / len(have)) if have else None, "parts": rows,
             "missing": [r["label"] for r in rows if r["pct"] is None], "days": CX_DAYS}
 
 
@@ -500,19 +497,10 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
 
     def link(endpoint, **kw):
         return endpoint, {**keep, **kw}
-    kpis = [
-        {"key": "watched", "label": "Clients watched", "value": _num(watched), "unit": "", "accent": "",
-         "tip": ("Financed clients up to date on every facility (NUMBER_OF_DUEDAY = 0): Nabd scores each one. Opens every alert level.", {}),
-         "link": link("queue", tiers="all")},
-        {"key": "alerts", "label": "High + Medium alerts", "value": _num(len(alerts)), "unit": "", "accent": "high",
-         "tip": ("Clients to contact before their next payment.", {}), "link": link("queue", tiers="call")},
+    kpis = [  # Clients watched, High + Medium alerts and Unpaid today removed on request (the hero cards show them)
         {"key": "exposure", "label": "Exposure of alerted clients", "value": _compact(exposure), "unit": "JOD", "accent": "",
          "tip": ("Balance of High and Medium clients, as on the Alerts list (|JOD| on every facility): {jod} JOD. Opens Insights.",
                  {"jod": _num(exposure)}), "link": link("insights_page")},
-        {"key": "unpaid", "label": "Unpaid today", "value": _num(len(unpaid)), "unit": "", "accent": "high",
-         "tip": ("Installments that fell due on the report date and are unpaid at 0 days past due: {jod} JOD. Opens the calendar "
-                 "on that day.", {"jod": _num(unpaid_amt)}),
-         "link": link("due_calendar", view="day", y=rep.year, m=rep.month, d=rep.day) if rep else link("queue", tiers="call")},
         {"key": "late", "label": "Moved to collections", "value": _num(late), "unit": "", "accent": "neutral",
          "tip": ("Clients past due on the latest sheet: standard collections handles them. {m} of them were up to date on the "
                  "previous sheet. Opens the calendar month.", {"m": _num(moved)}),

@@ -543,8 +543,12 @@ for part in ('class="hero exec-hero"', 'class="kpis"',
     assert part in page, part
 assert "Outcome funnel" not in page and "Risk mix" not in page and "Outcome of alerts" not in page and "pie-s" not in page  # removed on request
 assert "Good to see you" not in page and "Last scored" not in page                         # greeting line removed on request
+_hero = page[page.index('class="hero exec-hero"'):page.index("</section>", page.index('class="hero exec-hero"'))]
+assert 'name="branch"' in _hero and 'name="rm"' not in _hero and 'class="kpis"' in _hero    # Branch only; numbers beside it
+assert 'name="rm"' in lead.get("/alerts").get_data(as_text=True)                              # other pages keep the RM filter
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
-assert len(kpi_blocks) == 5 and "no comparison" not in page and "Promise-kept rate" not in page, kpi_blocks[:1]   # removed on request
+assert len(kpi_blocks) == 2 and "no comparison" not in page and "Promise-kept rate" not in page, kpi_blocks[:1]   # removed on request
+assert not any(w in body for _, body in kpi_blocks for w in ("Clients watched", "High + Medium alerts", "Unpaid today"))  # removed on request
 assert "First sheet: no trend yet" not in page and "Trend across monthly sheets" not in page and 'class="chart sm"' not in page                    # trend chart removed on request
 assert not re.search(r'class="delta d-(good|bad|flat)"', page)
 assert "How Nabd works" not in page and "fl-node" not in page and "Work these first" not in page   # redundant parts removed
@@ -628,7 +632,7 @@ moved = con.execute("SELECT CUSTOMER_NO, COALESCE(tier, 'Already late'), prev_ti
 assert all(p == before.get(c) for c, _, p in moved if c in before), "prev_tier = last sheet's level"
 assert any(t != p for _, t, p in moved)                                                     # some risk moved
 page = risk.get("/settings").get_data(as_text=True)
-assert "Retail DATA: daily load" in page and "31/01/2026" in page and "31/12/2025" in page
+assert "Retail DATA: daily load" in page and "31/01/2026" in page and "31/12/2025" not in page  # only the sheet in use
 risk.post("/rescore", data={"csrf": rtok})                                                  # same sheet: keeps "last month"
 assert {c: p for c, _, p in con.execute("SELECT CUSTOMER_NO, tier, prev_tier FROM scores")} == {c: p for c, _, p in moved}
 page = lead.get("/alerts?tiers=all").get_data(as_text=True)
@@ -641,9 +645,11 @@ assert "First sheet" not in page and 'class="chart sm"' not in page and "Trend a
 assert 'class="delta' not in page and "no change" not in page
 st = _ins.sheet_stats(con)
 assert [x["report"] for x in st] == ["12/31/2025", "1/31/2026"]
+_sp = lead.get("/settings").get_data(as_text=True)                                          # Settings lists only the sheet in use
+assert re.search(r"31/01/2026\s*<span class=\"badge\">In use", _sp) and "31/12/2025" not in _sp, re.findall(r"\d\d/\d\d/20\d\d", _sp)[:5]
 late_now = con.execute("SELECT COUNT(*) FROM scores WHERE in_scope = 0").fetchone()[0]
 assert late_now == st[-1]["late"]                                                             # same definition as the scoring
-late_kpi = kpi_blocks[4][1]
+late_kpi = kpi_blocks[1][1]
 assert f"{late_now:,}" in late_kpi and "Clients past due" in page, late_kpi
 assert "Risk mix" not in page                                                                      # risk mix removed
 
@@ -676,7 +682,7 @@ page = lead.get("/insights?branch=Zarqa").get_data(as_text=True)
 assert ">3 watched<" in page and "Not filtered" in page and "Not filtered" not in lead.get("/insights").get_data(as_text=True)
 page = lead.get("/?branch=Zarqa").get_data(as_text=True)                                       # Dashboard: filtered, links keep it
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
-assert "selected>Zarqa<" in page and kpi_blocks[0][1].count(">3<") == 1
+assert "selected>Zarqa<" in page and "<b>3</b><span>High/Medium Clients Flagged</span>" in page
 assert all("branch=Zarqa" in href for href, _ in kpi_blocks), [h for h, _ in kpi_blocks]
 assert re.search(r'<a class="hit" href="/alerts\?[^"]*branch=Zarqa', page)                   # a branch bar opens its alerts
 page = lead.get("/").get_data(as_text=True)
@@ -741,10 +747,8 @@ class FakeSMTP:
 
 
 real_smtp, _dg.smtplib.SMTP = _dg.smtplib.SMTP, FakeSMTP
-hooks = []
-_dg.urllib.request.urlopen = lambda req, timeout: hooks.append((req.full_url, _json.loads(req.data))) or FakeResp(b"1")
 out = runner.invoke(args=["digest"])                                                    # nothing configured: printed only
-assert out.exit_code == 0 and "Not sent" in out.output and "High alerts" in out.output and not sent_mail and not hooks
+assert out.exit_code == 0 and "Not sent" in out.output and "High alerts" in out.output and not sent_mail
 page = lead.get("/settings?preview=digest").get_data(as_text=True)                       # leads can preview, not edit
 assert 'class="digest-preview"' in page and "Open Nabd" in page and 'name="host"' not in page
 assert lead.post("/settings/digest", data={"csrf": ltok, "action": "test"}).status_code == 403
@@ -766,21 +770,18 @@ assert "S3cret-PW-9876" not in page and "Saved: leave blank" in page and "S3cret
 out = runner.invoke(args=["digest"])
 assert out.exit_code == 0 and "Digest sent by smtp" in out.output, out.output
 m = sent_mail[-1]
-assert m["host"] == "smtp.bank.test" and m["tls"] and m["login"] == ("nabd", "S3cret-PW-9876") and not hooks
+assert m["host"] == "smtp.bank.test" and m["tls"] and m["login"] == ("nabd", "S3cret-PW-9876")
 assert m["msg"]["To"] == "lead@bank.test, risk@bank.test" and "https://nabd.bank.test/" in m["msg"].get_body(("plain",)).get_content()
 risk.post("/settings/digest", data={"csrf": rtok, "action": "test"})
 assert len(sent_mail) == 2 and sent_mail[-1]["msg"]["Subject"].startswith("[Test] ")
-HOOK = "https://bank.webhook.office.com/webhookb2/abc-SECRET-7788"
-risk.post("/settings/digest", data={"csrf": rtok, "action": "save", "on": "1", "method": "teams", "webhook": "http://insecure.test/x"})
-assert _dg.config()["method"] == "smtp"                                                 # http webhook refused
-risk.post("/settings/digest", data={"csrf": rtok, "action": "save", "on": "1", "method": "teams", "webhook": HOOK})
+# Email only: Microsoft Teams was removed on request; a form still posting "teams" saves email delivery.
 page = risk.get("/settings").get_data(as_text=True)
-assert HOOK not in page and "abc-SECRET" not in page and "bank.webhook.office.com/••••7788" in page
-out = runner.invoke(args=["digest"])
-assert "Digest sent by teams" in out.output and hooks[-1][0] == HOOK and "High alerts" in hooks[-1][1]["text"]
+assert "Teams" not in page and 'name="webhook"' not in page and 'name="method"' not in page
+risk.post("/settings/digest", data=dict(smtp_form, method="teams", webhook="https://hook.test/x"))
+assert _dg.config()["method"] == "smtp" and "webhook" not in _dg.config()
 risk.post("/settings/digest", data={"csrf": rtok, "action": "clear"})
 assert not os.path.exists(conf_file)
-_dg.smtplib.SMTP, _dg.urllib.request.urlopen = real_smtp, real_urlopen
+_dg.smtplib.SMTP = real_smtp
 
 # 28. Control group: stable hash assignment, badge, no buttons or contact form, contact blocked, Awn skips, Insights card.
 import insights as _ins  # noqa: E402
@@ -1153,6 +1154,8 @@ assert page.index('id="wfr-title"') < page.index('id="cx-title"') < page.index('
 cx0 = _ins.cx_index(con)
 _have = [p["pct"] for p in cx0["parts"] if p["pct"] is not None]
 assert _have and cx0["score"] == round(sum(_have) / len(_have)) and 0 <= cx0["score"] <= 100
+_cxhtml = page[page.index('id="cx-title"'):page.index("</section>", page.index('id="cx-title"'))]
+assert _cxhtml.count('class="donut cx-donut"') == len(_have) and 'class="chart bars"' not in _cxhtml   # four rings, no bars
 _cx_id = con.execute("SELECT CUSTOMER_NO FROM customers WHERE CUSTOMER_NO NOT IN (SELECT CUSTOMER_NO FROM action_log) "
                      "AND CUSTOMER_NO NOT IN (SELECT CUSTOMER_NO FROM contacts) LIMIT 1").fetchone()[0]
 _now = date.today().isoformat() + "T10:00:00"

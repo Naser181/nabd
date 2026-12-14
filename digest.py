@@ -1,7 +1,7 @@
-"""Daily digest: a short summary of Nabd's day, by email (SMTP) or a Microsoft Teams incoming webhook.
+"""Daily digest: a short summary of Nabd's day, by email (SMTP).
 
 OFF by default. Delivery is configured in Settings (credit risk) and stored in digest.json next to the database,
-never in the database or the audit log. Saved passwords and webhook URLs are never shown again.
+never in the database or the audit log. A saved password is never shown again.
 `flask --app app digest` (Windows Task Scheduler) sends it when on and configured, and otherwise prints it.
 """
 import json
@@ -9,9 +9,6 @@ import os
 import re
 import smtplib
 import ssl
-import urllib.error
-import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta
 import retail
 from email.message import EmailMessage
@@ -44,35 +41,21 @@ def clear_config():
 
 
 def configured(conf):
-    if conf.get("method") == "teams":
-        return bool(conf.get("webhook"))
     return conf.get("method") == "smtp" and bool(conf.get("host") and conf.get("sender") and conf.get("to"))
 
 
 def public_config():
-    """What Settings may show: everything except the password and the webhook, which are masked."""
+    """What Settings may show: everything except the password."""
     c = config()
-    hook = c.get("webhook") or ""
-    return {**{k: v for k, v in c.items() if k not in ("password", "webhook")},
-            "password_set": bool(c.get("password")),
-            "webhook_masked": f"{urllib.parse.urlparse(hook).hostname}/••••{hook[-4:]}" if hook else None}
+    return {**{k: v for k, v in c.items() if k != "password"}, "password_set": bool(c.get("password"))}
 
 
 def from_form(f, old):
-    """Validated config from the Settings form, or (None, error). A blank password or webhook keeps the saved one."""
-    method = f.get("method")
+    """Validated config from the Settings form, or (None, error). A blank password keeps the saved one."""
     link = f.get("link", "").strip()
     if link and not re.match(r"^https?://[^\s]+$", link):
         return None, "The Nabd address must start with http:// or https://."
-    conf = {"on": f.get("on") == "1", "method": method, "link": link}
-    if method == "teams":
-        hook = f.get("webhook", "").strip() or (old.get("webhook") if old.get("method") == "teams" else "")
-        u = urllib.parse.urlparse(hook or "")
-        if u.scheme != "https" or not u.hostname or re.search(r"\s", hook):
-            return None, "Enter the Teams incoming-webhook URL (it must start with https://)."
-        return {**conf, "webhook": hook}, None
-    if method != "smtp":
-        return None, "Choose email (SMTP) or Microsoft Teams."
+    conf = {"on": f.get("on") == "1", "method": "smtp", "link": link}  # email is the only delivery
     host, user = f.get("host", "").strip(), f.get("username", "").strip()
     to = [a for a in re.split(r"[,;\s]+", f.get("to", "")) if a]
     sender = f.get("sender", "").strip()
@@ -123,15 +106,9 @@ def digest(con, link):
 
 
 def send(conf, d, test=False):
-    """Send by Teams webhook or SMTP. Raises RuntimeError with a message that never contains the secret."""
+    """Send by email (SMTP). Raises RuntimeError with a message that never contains the password."""
     subject = ("[Test] " if test else "") + d["title"]
     try:
-        if conf["method"] == "teams":
-            req = urllib.request.Request(conf["webhook"], method="POST", headers={"Content-Type": "application/json"},
-                                         data=json.dumps({"text": d["text"].replace("\n", "\n\n")}).encode())
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                resp.read()
-            return
         msg = EmailMessage()
         msg["Subject"], msg["From"], msg["To"] = subject, conf["sender"], ", ".join(conf["to"])
         msg.set_content(d["text"])
@@ -143,7 +120,5 @@ def send(conf, d, test=False):
             if conf.get("username"):
                 s.login(conf["username"], conf.get("password", ""))
             s.send_message(msg)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Teams returned HTTP {e.code}") from None
-    except (urllib.error.URLError, smtplib.SMTPException, OSError) as e:
+    except (smtplib.SMTPException, OSError) as e:
         raise RuntimeError(f"Could not send the digest: {type(e).__name__}: {str(e)[:150]}") from None

@@ -84,16 +84,17 @@
     </a>
     {% endfor %}
   </div>
-  {% include "_filter.html" %}
-</section>
-
-<section class="kpis" aria-label="{{ t('Headline numbers') }}">
-  {% for k in bi.kpis %}{% set ep, params = k.link %}
-  <a class="kpi{{ ' k-' ~ k.accent if k.accent }}" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt(k.tip) }}">
-    <span class="kpi-label">{{ t(k.label) }}</span>
-    <b class="kpi-value">{{ k.value }}{% if k.unit %} <small>{{ k.unit }}</small>{% endif %}</b>
-  </a>
-  {% endfor %}
+  <div class="hero-row">{# Branch filter, then the headline numbers to its right #}
+    {% with no_rm = True %}{% include "_filter.html" %}{% endwith %}
+    <div class="kpis" role="group" aria-label="{{ t('Headline numbers') }}">
+      {% for k in bi.kpis %}{% set ep, params = k.link %}
+      <a class="kpi{{ ' k-' ~ k.accent if k.accent }}" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt(k.tip) }}">
+        <span class="kpi-label">{{ t(k.label) }}</span>
+        <b class="kpi-value">{{ k.value }}{% if k.unit %} <small>{{ k.unit }}</small>{% endif %}</b>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
 </section>
 
 {% set o = wfa.overall %}
@@ -141,7 +142,18 @@
   <div class="wf-top">
     <div class="wf-hero" tabindex="0" data-tip="{{ t('CX Index = average of Reached, Good outcome, Served on time and Not over-contacted') }}">
       <b>{{ cx.score }}<small>/100</small></b><span>{{ t('Customer Experience Index') }}</span><small>{{ t('last 30 days') }}</small></div>
-    <div class="wf-main">{{ bars(cx.chart, t('Customer Experience Index by part')) }}
+    <div class="wf-main">
+      <ul class="cx-rings" aria-label="{{ t('Customer Experience Index by part') }}">{% for p in cx.parts if p.pct is not none %}
+        {% set tip = t(p.tip ~ ': {n} of {d} ({p})').format(n='{:,}'.format(p.num), d='{:,}'.format(p.den), p='%.1f%%'|format(p.pct)) %}
+        <li tabindex="0" data-tip="{{ tip }}">
+          <svg class="donut cx-donut" viewBox="0 0 100 100" role="img" aria-label="{{ t(p.label) }} {{ '%.0f'|format(p.pct) }}%">
+            <circle class="donut-track" cx="50" cy="50" r="40"/>
+            <circle class="donut-value" cx="50" cy="50" r="40" stroke-dasharray="{{ (p.pct / 100 * 251.33)|round(2) }} 251.33" transform="rotate(-90 50 50)"/>
+            <text class="donut-pct" x="50" y="57" text-anchor="middle">{{ '%.0f'|format(p.pct) }}%</text>
+          </svg>
+          <b>{{ t(p.label) }}</b><small>{{ '{:,}'.format(p.num) }} {{ t('of') }} {{ '{:,}'.format(p.den) }}</small>
+        </li>{% endfor %}
+      </ul>
       {% if cx.missing %}<p class="small muted">{{ t('Left out, no data yet') }}: {% for m in cx.missing %}{{ t(m) }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}</div>
   </div>
   {% set rows = [] %}{% for p in cx.parts %}{% set _ = rows.append([p.label, '{:,}'.format(p.num), '{:,}'.format(p.den), ('%.1f%%'|format(p.pct)) if p.pct is not none else '–']) %}{% endfor %}

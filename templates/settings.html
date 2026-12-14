@@ -62,7 +62,8 @@
   {% endif %}
   {% if sheets %}
   <table class="small"><thead><tr><th>REPORT_DATE imported</th><th class="num">Rows</th></tr></thead>
-    <tbody>{% for d, n in sheets|reverse %}<tr><td>{{ d|dt }}{% if loop.first %} <span class="badge">In use</span>{% endif %}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody></table>
+    <tbody>{# only the sheet in use; older sheets stay in the database for training and comparisons #}
+    {% for d, n in sheets[-1:] %}<tr><td>{{ d|dt }} <span class="badge">In use</span></td><td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody></table>
   {% else %}<p class="small muted">No sheet imported yet: Nabd is showing synthetic sample customers.</p>{% endif %}
 </section>
 
@@ -134,12 +135,12 @@
 
 <section class="card digest-card" id="digest" aria-labelledby="digest-title">
   <div class="jev-head">
-    <h2 id="digest-title" tabindex="0" data-tip="A short summary each morning: new High alerts, unpaid on the report date, top branches, paid and plans agreed">{{ t('Daily digest') }} <span class="muted small">{{ t('email or Microsoft Teams') }}</span></h2>
-    {% if dg.on and dg_ready %}<span class="status v-agree">{{ t('On') }} · {{ 'Teams' if dg.method == 'teams' else 'email' }}</span>
+    <h2 id="digest-title" tabindex="0" data-tip="A short summary each morning: new High alerts, unpaid on the report date, top branches, paid and plans agreed">{{ t('Daily digest') }} <span class="muted small">{{ t('by email') }}</span></h2>
+    {% if dg.on and dg_ready %}<span class="status v-agree">{{ t('On') }} · email</span>
     {% elif dg_ready %}<span class="status v-review">{{ t('Configured, off') }}</span>
     {% else %}<span class="status">{{ t('Off') }}</span>{% endif %}
   </div>
-  <p class="small muted">Off by default. When on, <code>flask --app app digest</code> (scheduled with Windows Task Scheduler) sends it each day; otherwise it only prints it. Saved passwords and webhook URLs stay on this server and are never shown again.</p>
+  <p class="small muted">Off by default. When on, <code>flask --app app digest</code> (scheduled with Windows Task Scheduler) sends it each day; otherwise it only prints it. A saved password stays on this server and is never shown again.</p>
   <div class="jev-forms">
     <a class="button secondary" href="{{ url_for('settings', preview='digest') }}#digest" data-tip="{{ t('Show today\'s digest here, without sending anything') }}">{{ t('Preview') }}</a>
     {% if user.role == 'risk' %}
@@ -161,11 +162,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="action" value="save">
     <label class="choice-line" data-tip="{{ t('Send the digest each day when the scheduled command runs') }}"><input type="checkbox" name="on" value="1" {{ 'checked' if dg.on }}> {{ t('Send the daily digest') }}</label>
-    <fieldset>
-      <legend>{{ t('Delivery') }}</legend>
-      <label class="choice-line"><input type="radio" name="method" value="smtp" {{ 'checked' if dg.method != 'teams' }}> {{ t('Email (SMTP)') }}</label>
-      <label class="choice-line"><input type="radio" name="method" value="teams" {{ 'checked' if dg.method == 'teams' }}> {{ t('Microsoft Teams webhook') }}</label>
-    </fieldset>
+    <p class="small"><b>{{ t('Delivery') }}:</b> {{ t('Email (SMTP)') }}</p>
     <div class="grid">
       <div>
         <label>{{ t('SMTP server') }} <input name="host" value="{{ dg.host or '' }}" placeholder="smtp.bank.local" spellcheck="false"></label>
@@ -177,14 +174,13 @@
       <div>
         <label>{{ t('From') }} <input name="sender" type="email" value="{{ dg.sender or '' }}" placeholder="nabd@bank.local"></label>
         <label>{{ t('To (comma-separated)') }} <input name="to" value="{{ (dg.to or [])|join(', ') }}" placeholder="lead@bank.local, risk@bank.local"></label>
-        <label>{{ t('Teams incoming-webhook URL') }} <input name="webhook" type="url" placeholder="{{ (t('Saved') ~ ': ' ~ dg.webhook_masked ~ ' · ' ~ t('leave blank to keep it')) if dg.webhook_masked else 'https://…' }}" spellcheck="false"></label>
         <label>{{ t('Nabd address for the "Open Nabd" link') }} <input name="link" type="url" value="{{ dg.link or '' }}" placeholder="https://nabd.bank.local/"></label>
       </div>
     </div>
     <button data-tip="{{ t('Save the delivery settings (checked before saving)') }}">{{ t('Save digest settings') }}</button>
   </form>
   {% else %}
-  <p class="small">{{ 'Delivery: ' ~ ('Teams ' ~ dg.webhook_masked if dg.method == 'teams' else 'email to ' ~ (dg.to or [])|join(', ')) if dg_ready else 'No delivery configured.' }} Only the credit risk team can change it.</p>
+  <p class="small">{{ 'Delivery: email to ' ~ (dg.to or [])|join(', ') if dg_ready else 'No delivery configured.' }} Only the credit risk team can change it.</p>
   {% endif %}
 </section>
 
