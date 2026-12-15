@@ -434,7 +434,7 @@ def executive(con, rows, s, fu, where="", args=(), keep=None):
     """The executive Dashboard: headline, KPIs with their change vs the previous sheet, trend, where the risk is,
     product mix, outcome funnel, risk mix, key insights and recommended actions.
     rows: app._alerts for this user and filter; fu: followups.stats; where/args: the same customers filter (alias c);
-    keep: the Branch / RM filter, carried on every drill-down link as (endpoint, params)."""
+    keep: the Branch filter, carried on every drill-down link as (endpoint, params)."""
     keep = dict(keep or {})
     sheets = _history(con, where, args, sheet_stats)
     latest, prev = (sheets[-1] if sheets else None), (sheets[-2] if len(sheets) > 1 else None)

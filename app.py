@@ -612,7 +612,7 @@ def _ctx():
     return {"csrf": session["csrf"], "user": u, "lang": lang, "theme": theme, "t": lambda s: i18n.t(s, lang),
             "model_off": bool(u) and not model_on(db()),  # the kill switch banner on every page
             "filt": g.get("filt"), "filter_opts": g.get("filter_opts"),
-            "keep": {k: v for k, v in (g.get("filt") or {}).items() if v}}  # branch/rm to carry on links
+            "keep": {k: v for k, v in (g.get("filt") or {}).items() if v}}  # branch to carry on links
 
 
 @app.route("/lang/<code>")
@@ -675,30 +675,27 @@ def _own(alias="c"):
 
 
 def _filters(con):
-    """Branch / RM filter from ?branch= and ?rm=, checked against the real distinct values the user can see.
+    """Branch filter from ?branch=, checked against the real distinct values the user can see.
     Anything else is ignored. Sets g.filt and g.filter_opts for the filter bar."""
     own, args = _own()
-    opts = {col: [r[0] for r in con.execute(
-        f"SELECT DISTINCT {col} FROM customers c WHERE {col} IS NOT NULL AND {col} != ''{own} ORDER BY 1", args)]
-        for col in ("BRANCH_NAME", "RM_DESC")}  # fixed column names, never user input
-    b, rm = request.args.get("branch", ""), request.args.get("rm", "")
-    g.filt = {"branch": b if b in opts["BRANCH_NAME"] else "", "rm": rm if rm in opts["RM_DESC"] else ""}
+    opts = [r[0] for r in con.execute(
+        f"SELECT DISTINCT BRANCH_NAME FROM customers c WHERE BRANCH_NAME IS NOT NULL AND BRANCH_NAME != ''{own} ORDER BY 1", args)]
+    b = request.args.get("branch", "")
+    g.filt = {"branch": b if b in opts else ""}
     g.filter_opts = opts
     return g.filt
 
 
 def _cust_where(filt):
-    """SQL fragment + args for the customers table (alias c): own clients for collectors, plus the Branch / RM filter."""
+    """SQL fragment + args for the customers table (alias c): own clients for collectors, plus the Branch filter."""
     where, args = _own()
     if filt and filt.get("branch"):
         where, args = where + " AND c.BRANCH_NAME = ?", args + [filt["branch"]]
-    if filt and filt.get("rm"):
-        where, args = where + " AND c.RM_DESC = ?", args + [filt["rm"]]
     return where, args
 
 
 def _alerts(con, today, filt=None):
-    """Every in-scope customer for the signed-in user (narrowed by the Branch / RM filter), with status, scenario,
+    """Every in-scope customer for the signed-in user (narrowed by the Branch filter), with status, scenario,
     pause and control-group flags."""
     s = load_settings(con)
     where, args = _cust_where(filt)
@@ -756,7 +753,7 @@ def _scored_at(con):
 @app.route("/")
 @login_required()
 def dashboard():
-    """Leads and credit risk: the executive BI page (Branch / RM filter). Collectors: their own work for today."""
+    """Leads and credit risk: the executive BI page (Branch filter). Collectors: their own work for today."""
     con, today = db(), date.today()
     executive = g.user["role"] in ("lead", "risk")
     filt = _filters(con) if executive else None
@@ -1747,7 +1744,7 @@ def due_calendar():
         p, n = (sel.replace(day=1) - timedelta(days=1)), (sel.replace(day=28) + timedelta(days=4))
         ctx["prev"], ctx["next"] = dict(view="month", y=p.year, m=p.month), dict(view="month", y=n.year, m=n.month)
     for k in ("prev", "next"):
-        ctx[k].update({k2: v for k2, v in g.filt.items() if v})  # keep the Branch / RM filter while paging
+        ctx[k].update({k2: v for k2, v in g.filt.items() if v})  # keep the Branch filter while paging
     return render_template("calendar.html", **ctx)
 
 

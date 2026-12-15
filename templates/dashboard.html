@@ -15,7 +15,7 @@
 <div class="chart-wrap"><svg class="chart bars" viewBox="0 0 {{ c.w }} {{ c.h }}" role="{{ 'group' if branch_links else 'img' }}" aria-label="{{ title }}">
   <line class="axis" x1="{{ c.x0 }}" x2="{{ c.x0 }}" y1="0" y2="{{ c.h }}"/>
   {% for r in c.rows %}{% set tip = fmt(r.tip) if r.tip is not string else r.tip %}
-  {% if branch_links and r.key %}<a class="hit" href="{{ url_for('queue', tiers='call', branch=r.key, rm=(filt.rm or None)) }}" data-tip="{{ tip }} · {{ t('Select to open its alerts') }}" aria-label="{{ tip }}">
+  {% if branch_links and r.key %}<a class="hit" href="{{ url_for('queue', tiers='call', branch=r.key) }}" data-tip="{{ tip }} · {{ t('Select to open its alerts') }}" aria-label="{{ tip }}">
   {% else %}<g class="hit" tabindex="0" data-tip="{{ tip }}">{% endif %}
     <rect class="hit-area" x="0" y="{{ r.hit_y }}" width="{{ c.w }}" height="{{ r.hit_h }}"/>
     <text class="cat" x="{{ c.x0 - 10 }}" y="{{ r.ty }}" text-anchor="end" dominant-baseline="middle">{{ t(r.label) }}</text>
@@ -85,7 +85,7 @@
     {% endfor %}
   </div>
   <div class="hero-row">{# Branch filter, then the headline numbers to its right #}
-    {% with no_rm = True %}{% include "_filter.html" %}{% endwith %}
+    {% include "_filter.html" %}
     <div class="kpis" role="group" aria-label="{{ t('Headline numbers') }}">
       {% for k in bi.kpis %}{% set ep, params = k.link %}
       <a class="kpi{{ ' k-' ~ k.accent if k.accent }}" href="{{ url_for(ep, **params) }}" data-tip="{{ fmt(k.tip) }}">
@@ -170,7 +170,7 @@
     <details class="table-view"><summary>{{ t('Show as table') }}</summary>
       <table><caption class="sr-only">{{ t('Where the risk is: branches') }}</caption>
         <thead><tr><th>BRANCH_NAME</th><th class="num">{{ t('High') }}</th><th class="num">{{ t('Medium') }}</th><th class="num">{{ t('Exposure, JOD') }}</th><th class="num">{{ t('Unpaid today') }}</th><th class="num">{{ t('Clients watched') }}</th></tr></thead>
-        <tbody>{% for label, key, h, m, e, u, w in bi.tables.branches %}<tr><td>{% if key %}<a href="{{ url_for('queue', tiers='call', branch=key, rm=(filt.rm or None)) }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</td><td class="num">{{ h }}</td><td class="num">{{ m }}</td><td class="num">{{ e }}</td><td class="num">{{ u }}</td><td class="num">{{ w }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for label, key, h, m, e, u, w in bi.tables.branches %}<tr><td>{% if key %}<a href="{{ url_for('queue', tiers='call', branch=key) }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</td><td class="num">{{ h }}</td><td class="num">{{ m }}</td><td class="num">{{ e }}</td><td class="num">{{ u }}</td><td class="num">{{ w }}</td></tr>{% endfor %}</tbody>
       </table></details>
   </section>
 

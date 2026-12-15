@@ -545,7 +545,9 @@ assert "Outcome funnel" not in page and "Risk mix" not in page and "Outcome of a
 assert "Good to see you" not in page and "Last scored" not in page                         # greeting line removed on request
 _hero = page[page.index('class="hero exec-hero"'):page.index("</section>", page.index('class="hero exec-hero"'))]
 assert 'name="branch"' in _hero and 'name="rm"' not in _hero and 'class="kpis"' in _hero    # Branch only; numbers beside it
-assert 'name="rm"' in lead.get("/alerts").get_data(as_text=True)                              # other pages keep the RM filter
+for _u in ("/alerts", "/calendar", "/followups", "/insights"):                               # no RM filter on any tab
+    _h = lead.get(_u).get_data(as_text=True)
+    assert 'name="branch"' in _h and 'name="rm"' not in _h, _u
 kpi_blocks = re.findall(r'<a class="kpi[^"]*" href="([^"]+)"[^>]*>(.*?)</a>', page, re.S)
 assert len(kpi_blocks) == 2 and "no comparison" not in page and "Promise-kept rate" not in page, kpi_blocks[:1]   # removed on request
 assert not any(w in body for _, body in kpi_blocks for w in ("Clients watched", "High + Medium alerts", "Unpaid today"))  # removed on request
@@ -653,7 +655,7 @@ late_kpi = kpi_blocks[1][1]
 assert f"{late_now:,}" in late_kpi and "Clients past due" in page, late_kpi
 assert "Risk mix" not in page                                                                      # risk mix removed
 
-# 24. Branch / RM filter on Alerts, Calendar and Insights: narrows, bad values ignored, collectors stay limited.
+# 24. Branch filter on Alerts, Calendar and Insights: narrows, bad values ignored, collectors stay limited.
 from datetime import timedelta as _td  # noqa: E402
 lead, ltok = client_for("lead1")
 col, ctok = client_for("collector1")
@@ -668,8 +670,8 @@ shown = lambda html: set(re.findall(r'id="c-(\d+)"', html))  # noqa: E731
 page = lead.get("/alerts?tiers=call&branch=Zarqa").get_data(as_text=True)
 assert shown(page) == set(zq) and "selected>Zarqa<" in page, shown(page)
 assert re.search(r'href="[^"]*tiers=watch[^"]*branch=Zarqa', page), "tier links keep the filter"
-assert shown(lead.get("/alerts?tiers=call&rm=%3DHYPERLINK(1)").get_data(as_text=True)) == set(zq)
 everyone = shown(lead.get("/alerts?tiers=call").get_data(as_text=True))
+assert shown(lead.get("/alerts?tiers=call&rm=%3DHYPERLINK(1)").get_data(as_text=True)) == everyone   # old RM links: ignored
 assert shown(lead.get("/alerts?tiers=call&branch=Nope'%20OR%201=1--").get_data(as_text=True)) == everyone   # ignored
 page = col.get("/alerts?tiers=all&branch=Zarqa").get_data(as_text=True)
 assert shown(page) and shown(page) <= mine1                                                       # still own only

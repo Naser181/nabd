@@ -57,13 +57,11 @@ AR = {
     "Search CUSTOMER_NO": "ابحث عن CUSTOMER_NO", "Search CUSTOMER_NO, e.g. 999000123": "ابحث عن CUSTOMER_NO، مثل 999000123",
     "Type a CUSTOMER_NO, e.g. 999000123": "اكتب CUSTOMER_NO، مثل 999000123",
     # filter bar and export
-    "Filter by branch and RM": "التصفية حسب الفرع ومدير العلاقة", "Branch": "الفرع", "RM": "مدير العلاقة", "All": "الكل",
+    "Branch": "الفرع", "All": "الكل",
     "Apply": "تطبيق", "Clear filter": "إلغاء التصفية", "Filter": "تصفية",
     "Only clients of this branch (BRANCH_NAME)": "عملاء هذا الفرع فقط (BRANCH_NAME)",
-    "Only clients of this relationship manager (RM_DESC)": "عملاء مدير العلاقة هذا فقط (RM_DESC)",
-    "Show only the chosen branch and RM": "عرض الفرع ومدير العلاقة المختارين فقط",
     "Filter by branch": "التصفية حسب الفرع", "Show only the chosen branch": "عرض الفرع المختار فقط",
-    "Show every branch and RM again": "عرض جميع الفروع ومديري العلاقة مجددًا",
+    "Show every branch again": "عرض جميع الفروع مجددًا",
     "Export call list (CSV)": "تصدير قائمة الاتصال (CSV)",
     "Download every client in this list (not only the first 300) as a CSV call list. The export is recorded in the audit log.":
         "تنزيل جميع عملاء هذه القائمة (وليس أول 300 فقط) كقائمة اتصال بصيغة CSV. تُسجَّل عملية التصدير في سجل التدقيق.",
