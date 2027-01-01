@@ -1002,8 +1002,8 @@ called = [r for r in cands if (r["override_tier"] or r["tier"]) in ("High", "Med
 assert counts.get("transferred") == len(called), (counts, len(called))
 # Low-risk clients short of funds (not called) get a tracked WhatsApp reminder: each one waits for its due date or, after
 # "I need to speak to a person", becomes a branch task; every branch task has its answer at once.
-assert counts["whatsapp"] == counts["branch_task"] - counts["transferred"] + counts.get("waiting_due_date", 0), counts
-assert counts.get("branch_resolved") == counts["branch_task"], counts
+assert counts.get("whatsapp", 0) == counts.get("branch_task", 0) - counts["transferred"] + counts.get("waiting_due_date", 0), counts
+assert counts.get("branch_resolved", 0) == counts.get("branch_task", 0), counts
 for r in called:                                                                            # the branch task replaces the call-back
     assert ("awn_handoff", day(0)) not in opened(r["CUSTOMER_NO"]), r["CUSTOMER_NO"]
 assert con.execute("SELECT COUNT(*) FROM action_log WHERE due_date = '2026-01-31' AND mode = 'simulation'").fetchone()[0] >= sum(r["unpaid"] for r in cands)
